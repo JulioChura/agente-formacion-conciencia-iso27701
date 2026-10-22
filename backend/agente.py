@@ -581,7 +581,7 @@ async def node_generate_response(state: PIMSState) -> Dict[str, Any]:
             hm = calcular_mapa_calor()
             prompt_context += (
                 f"\nInstrucción Prioritaria: El usuario solicita el Mapa de Calor (Heatmap): Índice de Sensibilización sobre Riesgos de PII por Tema "
-                f"conforme a ISO/IEC 27701:2025 Control A.3.17.2, Control A.3.11 y Ley N° 29733 (Principio de Seguridad Art. 19).\n"
+                f"conforme a ISO/IEC 27701:2025 Control A.3.17 (Sensibilización), Control A.3.11 y Ley N° 29733 (Principio de Seguridad Art. 19).\n"
                 f"DATOS TERMOGRÁFICOS REALES DEL SISTEMA:\n"
                 f"- Índice Global de Sensibilización: {hm['kpis']['indice_global_sensibilizacion']}/100\n"
                 f"- Grado de Vulnerabilidad Institucional: {hm['kpis']['vulnerabilidad_promedio_pct']}%\n"
@@ -596,7 +596,7 @@ async def node_generate_response(state: PIMSState) -> Dict[str, Any]:
 
         prompt_context += (
             "\nPresenta en tu respuesta una tabla Markdown termográfica con: Eje Temático, Control ISO, Nivel de Vulnerabilidad (°), Nivel Térmico y Medida Preventiva Sugerida. "
-            "Cita el Control A.3.17.2 y el Control A.3.11 de ISO/IEC 27701:2025, así como el D.S. N° 016-2024-JUS (Reporte de brechas en 24h). "
+            "Cita el Control A.3.17 y el Control A.3.11 de ISO/IEC 27701:2025, así como el D.S. N° 016-2024-JUS (Reporte de brechas en 24h). "
             "Explica que los datos térmicos se han sincronizado con el Mapa de Calor institucional e "
             "INCLUYE OBLIGATORIAMENTE al final de tu respuesta el enlace interactivo markdown para abrir la pestaña: "
             "[🔥 Ver Mapa de Calor de Riesgos PII](#tab=heatmap)\n"
@@ -611,7 +611,7 @@ async def node_generate_response(state: PIMSState) -> Dict[str, Any]:
                 tabla_estamentos += f"| {em['icono']} {em['nombre']} | {em['padron_total']} | {em['inscritos']} | {em['completados']} | **{em['cobertura_pct']}%** | {em['estado_radar']} |\n"
 
             prompt_context += (
-                f"\nDatos cuantitativos del Radar de Cobertura por Estamento (Control A.3.17.3 ISO 27701 y Cláusula 7.2):\n"
+                f"\nDatos cuantitativos del Radar de Cobertura por Estamento (Control A.3.17 ISO 27701 y Cláusula 7.2):\n"
                 f"- Cobertura Institucional Ponderada: {rk['cobertura_global_pct']}%\n"
                 f"- Eficacia Formativa Global: {rk['eficacia_global_pct']}%\n"
                 f"- Meta Institucional de Cobertura: {rk['meta_institucional_pct']}%\n"

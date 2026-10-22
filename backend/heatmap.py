@@ -9,7 +9,7 @@ from llm_service import LLMService
 
 logger = logging.getLogger("heatmap")
 
-# Definición de los 6 Ejes Temáticos de Riesgo PII conforme a ISO/IEC 27701:2025 (Control A.3.17.2 / A.3.11)
+# Definición de los 6 Ejes Temáticos de Riesgo PII conforme a ISO/IEC 27701:2025 (Control A.3.17 y A.3.11)
 # y Marco Normativo Peruano (Ley N° 29733, D.S. 003-2013-JUS y D.S. 016-2024-JUS)
 EJES_RIESGO_PII = {
     "phishing_social": {
@@ -47,7 +47,7 @@ EJES_RIESGO_PII = {
         "nombre": "Retención Indebida y Custodia de Archivos",
         "icono": "🗄️",
         "control_iso": "A.3.17",
-        "norma_ref": "ISO/IEC 27701 Cláusula 6.5 & Principio de Calidad Ley 29733",
+        "norma_ref": "ISO/IEC 27701:2025 Control A.3.20 & Principio de Calidad Ley 29733",
         "cursos_asociados": ["f001", "f002"],
         "descripcion": "Almacenamiento histórico descontrolado de expedientes físicos y digitales sin política de purga, destrucción segura o cifrado en reposo.",
         "peso": 0.15
@@ -330,7 +330,7 @@ async def obtener_o_generar_diagnostico_ia_heatmap(
             "role": "system",
             "content": (
                 "Eres el Copiloto de Ciberseguridad y Privacidad del Oficial de Protección de Datos (DPO) de la UNSA, "
-                "especialista en ISO/IEC 27701:2025 Control A.3.17.2, ISO/IEC 27002 Control 6.3 y Ley N° 29733.\n"
+                "especialista en ISO/IEC 27701:2025 Control A.3.17, Control A.3.11 y Ley N° 29733.\n"
                 "Tu objetivo es emitir el Informe Termográfico Oficial de Vulnerabilidad y Sensibilización sobre Riesgos de PII."
             )
         },

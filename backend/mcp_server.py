@@ -226,7 +226,7 @@ def evaluar_matriz_brechas(rol: Optional[str] = None) -> dict:
 def evaluar_mapa_calor(facultad: Optional[str] = None) -> dict:
     """
     Evalúa el Mapa de Calor (Heatmap) de Vulnerabilidad y Sensibilización sobre Riesgos PII
-    conforme a ISO/IEC 27701:2025 Control A.3.17.2, Control A.3.11 y Ley N° 29733.
+    conforme a ISO/IEC 27701:2025 Control A.3.17 (Sensibilización), Control A.3.11 y Ley N° 29733.
     Retorna métricas térmicas en 6 ejes de riesgo (phishing, fuga en investigación, ARCO, retención, consentimiento y brechas en 24h)
     y matriz bidimensional por facultad.
     """
@@ -239,7 +239,7 @@ def evaluar_mapa_calor(facultad: Optional[str] = None) -> dict:
 @mcp.tool()
 def evaluar_radar_cobertura(estamento: Optional[str] = None, facultad: Optional[str] = None) -> dict:
     """
-    Evalúa la cobertura de capacitación por estamento universitario (Control A.3.17.3, ISO 27701:2025 Cláusula 7.2).
+    Evalúa la cobertura de capacitación por estamento universitario (Control A.3.17 y Cláusula 7.2 ISO/IEC 27701:2025).
     Genera el polígono multiaxial del radar, comparativa por facultad y métricas de eficacia formativa.
     """
     from radar import calcular_radar_cobertura

@@ -217,7 +217,7 @@
             </div>
 
             <div v-if="chatStore.matrizBrechas?.diagnostico_ia?.plan_cierre_brechas?.length" class="dictamen-plan-box">
-              <h5 class="plan-title">📋 Plan de Cierre de Brechas (Medidas Correctivas Cláusula 7.2.c)</h5>
+              <h5 class="plan-title">📋 Plan de Cierre de Brechas (Medidas Correctivas Cláusula 7.2)</h5>
               <div class="plan-grid">
                 <div
                   v-for="(item, pIdx) in chatStore.matrizBrechas.diagnostico_ia.plan_cierre_brechas"
@@ -399,12 +399,12 @@
         </div>
       </section>
 
-      <!-- VISTA 3: MAPA DE CALOR DE RIESGOS PII (HEATMAP ISO 27701 CONTROL A.3.17.2) -->
+      <!-- VISTA 3: MAPA DE CALOR DE RIESGOS PII (HEATMAP ISO 27701:2025 CONTROL A.3.17 & A.3.11) -->
       <section v-show="chatStore.activeTab === 'heatmap'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <span class="analytics-badge">Control A.3.17.2 & ISO/IEC 27701:2025</span>
+              <span class="analytics-badge">Control A.3.17 & Control A.3.11 (ISO/IEC 27701:2025)</span>
               <span class="analytics-badge" style="background-color: #ffedd5; color: #c2410c;">Ley N° 29733 Art. 19 (Principio de Seguridad)</span>
             </div>
             <h3>Mapa de Calor (Heatmap): Índice de Sensibilización sobre Riesgos de PII</h3>
@@ -462,7 +462,7 @@
                     Termografía: {{ formatFecha(chatStore.heatmapData.fecha_diagnostico) }}
                   </span>
                   <span class="severity-pill severity-critico">
-                    Alerta Máxima: Control A.3.11 & A.3.17.2
+                    Alerta Máxima: Control A.3.11 & Control A.3.17
                   </span>
                 </div>
               </div>
@@ -532,7 +532,7 @@
 
           <div class="dictamen-footer">
             <span class="dictamen-norma-quote">
-              "The organization shall evaluate the effectiveness of the awareness and training actions taken." — ISO/IEC 27701:2025 Cláusula 7.2.c
+              "The organization shall evaluate the effectiveness of the awareness and training actions taken." — ISO/IEC 27701:2025 Cláusula 7.2
             </span>
           </div>
         </div>
@@ -665,12 +665,12 @@
         </div>
       </section>
 
-      <!-- VISTA 4: RADAR DE COBERTURA MULTIAXIAL POR ESTAMENTO (CONTROL A.3.17.3 ISO 27701) -->
+      <!-- VISTA 4: RADAR DE COBERTURA MULTIAXIAL POR ESTAMENTO (CONTROL A.3.17 & CLÁUSULA 7.2 ISO 27701) -->
       <section v-show="chatStore.activeTab === 'radar'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <span class="analytics-badge">Control A.3.17.3 & ISO/IEC 27701:2025</span>
+              <span class="analytics-badge">Control A.3.17 & Cláusula 7.2 ISO/IEC 27701:2025</span>
               <span class="analytics-badge" style="background-color: #ede9fe; color: #6d28d9;">Cláusula 7.2 (Competencia y Eficacia)</span>
               <span class="analytics-badge" style="background-color: #ffedd5; color: #c2410c;">Ley N° 29733 Art. 19</span>
             </div>
@@ -729,7 +729,7 @@
                     Auditoría: {{ formatFecha(chatStore.radarData.fecha_diagnostico) }}
                   </span>
                   <span class="severity-pill severity-alta">
-                    Alcance: Control A.3.17.3 & Cláusula 7.2
+                    Alcance: Control A.3.17 & Cláusula 7.2 (Competencia)
                   </span>
                 </div>
               </div>
@@ -932,7 +932,7 @@
               </div>
               <div class="radar-legend-item">
                 <span class="legend-color-box meta-box"></span>
-                <span>Meta de Suficiencia PIMS 90% (Control A.3.17)</span>
+                <span>Meta Institucional UNSA 90% (Control A.3.17 & Cláusula 7.2)</span>
               </div>
             </div>
           </div>

@@ -391,7 +391,7 @@ async def obtener_o_generar_diagnostico_ia(force_refresh: bool = False, solicita
     """
     Obtiene el último dictamen oficial de la IA sobre la matriz de brechas o genera uno nuevo
     con el LLM basado en los datos cuantitativos y lo persiste en 'evaluaciones_control'
-    conforme al requisito de información documentada de ISO/IEC 27701:2025 Cláusula 7.2.d.
+    conforme al requisito de información documentada de ISO/IEC 27701:2025 Cláusula 7.2.
     """
     matriz_data = calcular_matriz_brechas()
 
@@ -510,7 +510,7 @@ async def obtener_o_generar_diagnostico_ia(force_refresh: bool = False, solicita
                 }
             ],
             "conclusion_normativa": (
-                "Para cumplir con el requerimiento de información documentada de ISO/IEC 27701:2025 Cláusula 7.2.d, "
+                "Para cumplir con el requerimiento de información documentada de ISO/IEC 27701:2025 Cláusula 7.2, "
                 "debe ejecutarse el plan de cierre de brechas antes de la auditoría de certificación PIMS."
             )
         }

@@ -98,7 +98,7 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
   - `total_usuarios`: Número de personas evaluadas.
   - `tasa_cumplimiento_formacion_pct`: Tasa de finalización formativa.
   - `formaciones`: Detalle de cursos completados, pendientes y vencidos.
-- **Control ISO:** A.3.17 (Cláusula 7.4).
+- **Control ISO:** A.3.17 (Cláusulas 7.2 y 9.1).
 
 ---
 
@@ -124,7 +124,7 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
   - `kpis`: `indice_global_sensibilizacion` (0-100), `vulnerabilidad_promedio_pct`, `zona_termica_critica`, `ejes_en_alerta_roja`.
   - `ejes`: 6 dominios con su temperatura (°), índice, nivel térmico y estado de cursos.
   - `matriz_bidimensional`: Distribución de calor térmico cruzada (Eje x Facultad).
-- **Control ISO:** Control A.3.17.2, Control A.3.11 y Ley N° 29733 Art. 19.
+- **Control ISO:** Control A.3.17 (Sensibilización), Control A.3.11 (Gestión de Incidentes) y Ley N° 29733 Art. 19.
 
 ---
 
@@ -138,7 +138,7 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
   - `kpis`: `cobertura_global_pct`, `eficacia_global_pct`, `meta_institucional_pct` (90%), `estamento_lider`, `estamento_rezagado`.
   - `estamentos`: Detalle multiaxial de padrón, inscritos, aprobados, tasas de cobertura y estado del radar.
   - `radar_chart`: Coordenadas poligonales SVG calculadas para renderizar el Spider Chart.
-- **Control ISO:** Control A.3.17.3, Cláusula 7.2 (Competencia) y Ley N° 29733 Art. 19.
+- **Control ISO:** Control A.3.17 (Formación y Conciencia), Cláusula 7.2 (Competencia) y Ley N° 29733 Art. 19.
 
 ---
 

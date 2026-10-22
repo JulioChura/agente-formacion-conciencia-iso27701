@@ -320,7 +320,7 @@ def calcular_radar_cobertura(estamento_filtro: Optional[str] = None, facultad_fi
             "anillos": [20, 40, 60, 80, 100]
         },
         "meta_normativa": {
-            "control_iso": "Control A.3.17.3",
+            "control_iso": "Control A.3.17",
             "clausula_iso": "Cláusula 7.2 & 7.3 ISO/IEC 27701:2025",
             "ley_peruana": "Ley N° 29733 Art. 19 y D.S. 003-2013-JUS Art. 38"
         }

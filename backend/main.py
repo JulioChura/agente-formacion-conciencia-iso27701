@@ -449,7 +449,7 @@ async def obtener_matriz_brechas_endpoint(rol: Optional[str] = None, user: dict 
 async def forzar_diagnostico_brechas_ia(user: dict = Depends(get_current_user)):
     """
     Fuerza la ejecución en vivo del diagnóstico por parte del Agente #8 Copiloto IA
-    y persiste la evaluación como evidencia documental exigida por ISO 27701 Cláusula 7.2.d.
+    y persiste la evaluación como evidencia documental exigida por ISO 27701 Cláusula 7.2.
     """
     from brechas import obtener_o_generar_diagnostico_ia
     try:
@@ -467,7 +467,7 @@ async def forzar_diagnostico_brechas_ia(user: dict = Depends(get_current_user)):
 async def obtener_mapa_calor_endpoint(facultad: Optional[str] = None, user: dict = Depends(get_current_user)):
     """
     Devuelve el Mapa de Calor (Heatmap) de Vulnerabilidad y Sensibilización sobre Riesgos PII
-    conforme a ISO/IEC 27701:2025 Control A.3.17.2, Control A.3.11 y Ley 29733.
+    conforme a ISO/IEC 27701:2025 Control A.3.17, Control A.3.11 y Ley 29733.
     """
     from heatmap import obtener_o_generar_diagnostico_ia_heatmap, calcular_mapa_calor
     try:
@@ -494,7 +494,7 @@ async def forzar_diagnostico_heatmap_ia(user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"Error en diagnóstico IA de heatmap: {str(e)}")
 
 # ==============================================================================
-# ENDPOINTS DE RADAR DE COBERTURA FORMATIVA (CONTROL A.3.17.3 ISO 27701)
+# ENDPOINTS DE RADAR DE COBERTURA FORMATIVA (CONTROL A.3.17 & CLÁUSULA 7.2 ISO 27701)
 # ==============================================================================
 
 @app.get("/dashboard/radar")
@@ -505,7 +505,7 @@ async def obtener_radar_cobertura_endpoint(
 ):
     """
     Devuelve las métricas multiaxiales del Radar de Cobertura por Estamento Universitario
-    (Control A.3.17.3 y Cláusula 7.2 ISO/IEC 27701:2025).
+    (Control A.3.17 y Cláusula 7.2 ISO/IEC 27701:2025).
     """
     from radar import obtener_o_generar_diagnostico_ia_radar, calcular_radar_cobertura
     try:
