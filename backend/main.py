@@ -212,7 +212,7 @@ async def chat_endpoint(req: ChatMessageRequest, user: dict = Depends(get_curren
 
                     respuesta_final = (
                         f"{resultado.get('mensaje', 'Acción completada.')}\n\n"
-                        f"Operación registrada bajo la supervisión del control **A.3.17 / A.3.18 de ISO 27701**."
+                        f"Operación registrada bajo la supervisión del control **A.3.17 de ISO/IEC 27701 (Formación y Conciencia)**."
                     )
                 else:
                     eliminar_accion_pendiente(conversacion_id)
@@ -354,7 +354,7 @@ async def approve_endpoint(req: ApproveRequest, user: dict = Depends(get_current
 @app.get("/dashboard/estado")
 def obtener_estado_dashboard(user: dict = Depends(get_current_user)):
     """
-    Datos para el Panel de Estado lateral (Mi cumplimiento, pendientes, NDAs, certificados vigentes, y admin).
+    Datos de cumplimiento formativo del usuario y métricas institucionales (Control A.3.17).
     """
     user_id = user["id"]
     with get_db_connection() as conn:
@@ -368,19 +368,11 @@ def obtener_estado_dashboard(user: dict = Depends(get_current_user)):
             (user_id,)
         ).fetchall()
 
-        ndas = conn.execute(
-            "SELECT * FROM acuerdos_confidencialidad WHERE user_id = ?",
-            (user_id,)
-        ).fetchall()
-
         total_f = len(cursos)
         completadas = [c for c in cursos if c["estado"] == "completado"]
         pendientes_f = [c for c in cursos if c["estado"] in ("pendiente", "en_curso")]
         vencidas_f = [c for c in cursos if c["estado"] == "vencido"]
         certificados = [c for c in cursos if c.get("certificado_url")]
-
-        ndas_pendientes = [n for n in ndas if n["estado"] == "pendiente"]
-        ndas_firmados = [n for n in ndas if n["estado"] == "firmado"]
 
         cumplimiento_pct = int((len(completadas) / total_f * 100)) if total_f > 0 else 100
 
@@ -410,7 +402,6 @@ def obtener_estado_dashboard(user: dict = Depends(get_current_user)):
         "cumplimiento_pct": cumplimiento_pct,
         "formaciones_pendientes": len(pendientes_f),
         "formaciones_vencidas": len(vencidas_f),
-        "ndas_pendientes": len(ndas_pendientes),
         "certificados_vigentes": len(certificados),
         "detalle_formaciones": cursos,
         "admin_metrics": admin_metrics
@@ -430,6 +421,144 @@ def listar_correos_admin(user: dict = Depends(get_current_user)):
         ).fetchall()
     return correos
 
+# ==============================================================================
+# ENDPOINTS DE MATRIZ DE BRECHAS (SKILL GAP ANALYSIS ISO 27701)
+# ==============================================================================
+
+@app.get("/dashboard/brechas")
+async def obtener_matriz_brechas_endpoint(rol: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """
+    Devuelve la Matriz de Brechas de Competencia por Rol (Skill Gap Analysis)
+    conforme a ISO/IEC 27701:2025 Cláusula 7.2, 7.3, Control A.3.17 y Ley 29733.
+    Incluye datos cuantitativos reales y el dictamen oficial del Agente Copiloto IA.
+    """
+    from brechas import obtener_o_generar_diagnostico_ia, calcular_matriz_brechas
+    try:
+        # Si se pide filtrar por un rol específico, se calcula filtrado
+        if rol:
+            return calcular_matriz_brechas(rol_filtro=rol)
+        # Por defecto, devuelve la matriz global institucional con el dictamen de la IA
+        data = await obtener_o_generar_diagnostico_ia(force_refresh=False, solicitante_id=user["id"])
+        return data
+    except Exception as e:
+        logger.error(f"Error obteniendo matriz de brechas: {e}", exc_info=True)
+        # Fallback seguro con cálculo matemático directo
+        return calcular_matriz_brechas(rol_filtro=rol)
+
+@app.post("/dashboard/brechas/diagnosticar")
+async def forzar_diagnostico_brechas_ia(user: dict = Depends(get_current_user)):
+    """
+    Fuerza la ejecución en vivo del diagnóstico por parte del Agente #8 Copiloto IA
+    y persiste la evaluación como evidencia documental exigida por ISO 27701 Cláusula 7.2.d.
+    """
+    from brechas import obtener_o_generar_diagnostico_ia
+    try:
+        data = await obtener_o_generar_diagnostico_ia(force_refresh=True, solicitante_id=user["id"])
+        return data
+    except Exception as e:
+        logger.error(f"Error forzando diagnóstico IA de brechas: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error en diagnóstico IA: {str(e)}")
+
+# ==============================================================================
+# ENDPOINTS DE MAPA DE CALOR DE RIESGOS PII (HEATMAP ISO 27701)
+# ==============================================================================
+
+@app.get("/dashboard/heatmap")
+async def obtener_mapa_calor_endpoint(facultad: Optional[str] = None, user: dict = Depends(get_current_user)):
+    """
+    Devuelve el Mapa de Calor (Heatmap) de Vulnerabilidad y Sensibilización sobre Riesgos PII
+    conforme a ISO/IEC 27701:2025 Control A.3.17.2, Control A.3.11 y Ley 29733.
+    """
+    from heatmap import obtener_o_generar_diagnostico_ia_heatmap, calcular_mapa_calor
+    try:
+        if facultad:
+            return calcular_mapa_calor(facultad_filtro=facultad)
+        data = await obtener_o_generar_diagnostico_ia_heatmap(force_refresh=False, solicitante_id=user["id"])
+        return data
+    except Exception as e:
+        logger.error(f"Error obteniendo mapa de calor: {e}", exc_info=True)
+        return calcular_mapa_calor(facultad_filtro=facultad)
+
+@app.post("/dashboard/heatmap/diagnosticar")
+async def forzar_diagnostico_heatmap_ia(user: dict = Depends(get_current_user)):
+    """
+    Fuerza el diagnóstico termográfico en vivo con el Copiloto IA y guarda la evaluación
+    en evaluaciones_control para trazabilidad y auditoría.
+    """
+    from heatmap import obtener_o_generar_diagnostico_ia_heatmap
+    try:
+        data = await obtener_o_generar_diagnostico_ia_heatmap(force_refresh=True, solicitante_id=user["id"])
+        return data
+    except Exception as e:
+        logger.error(f"Error forzando diagnóstico IA de heatmap: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error en diagnóstico IA de heatmap: {str(e)}")
+
+# ==============================================================================
+# ENDPOINTS DE RADAR DE COBERTURA FORMATIVA (CONTROL A.3.17.3 ISO 27701)
+# ==============================================================================
+
+@app.get("/dashboard/radar")
+async def obtener_radar_cobertura_endpoint(
+    estamento: Optional[str] = None,
+    facultad: Optional[str] = None,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Devuelve las métricas multiaxiales del Radar de Cobertura por Estamento Universitario
+    (Control A.3.17.3 y Cláusula 7.2 ISO/IEC 27701:2025).
+    """
+    from radar import obtener_o_generar_diagnostico_ia_radar, calcular_radar_cobertura
+    try:
+        if estamento or facultad:
+            return calcular_radar_cobertura(estamento_filtro=estamento, facultad_filtro=facultad)
+        data = await obtener_o_generar_diagnostico_ia_radar(force_refresh=False, solicitante_id=user["id"])
+        return data
+    except Exception as e:
+        logger.error(f"Error obteniendo radar de cobertura: {e}", exc_info=True)
+        return calcular_radar_cobertura(estamento_filtro=estamento, facultad_filtro=facultad)
+
+@app.post("/dashboard/radar/diagnosticar")
+async def forzar_diagnostico_radar_ia(user: dict = Depends(get_current_user)):
+    """
+    Fuerza el diagnóstico multiaxial en vivo con el Copiloto IA y guarda la evaluación
+    en evaluaciones_control para trazabilidad y auditoría PIMS.
+    """
+    from radar import obtener_o_generar_diagnostico_ia_radar
+    try:
+        data = await obtener_o_generar_diagnostico_ia_radar(force_refresh=True, solicitante_id=user["id"])
+        return data
+    except Exception as e:
+        logger.error(f"Error forzando diagnóstico IA de radar: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error en diagnóstico IA de radar: {str(e)}")
+
+# ==============================================================================
+# ENDPOINTS DE FORMULARIOS GOOGLE FORMS Y CALENDARIO MOCK
+# ==============================================================================
+
+@app.get("/formularios")
+async def listar_formularios_capacitacion(user: dict = Depends(get_current_user)):
+    """
+    Lista todos los formularios de evaluación interactiva creados.
+    """
+    with get_db_connection() as conn:
+        forms = conn.execute("SELECT * FROM formularios_capacitacion ORDER BY created_at DESC").fetchall()
+        for f in forms:
+            f["preguntas"] = json.loads(f["preguntas_json"]) if f.get("preguntas_json") else []
+            f["destinatarios"] = json.loads(f["destinatarios_json"]) if f.get("destinatarios_json") else []
+    return {"status": "success", "total": len(forms), "formularios": forms}
+
+@app.get("/eventos/calendario")
+async def listar_eventos_calendario(user: dict = Depends(get_current_user)):
+    """
+    Lista los eventos y recordatorios de capacitación agendados en el calendario institucional.
+    """
+    with get_db_connection() as conn:
+        eventos = conn.execute("SELECT * FROM eventos_calendario ORDER BY fecha_inicio ASC").fetchall()
+        for ev in eventos:
+            ev["asistentes"] = json.loads(ev["asistentes_json"]) if ev.get("asistentes_json") else []
+    return {"status": "success", "total": len(eventos), "eventos": eventos}
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+

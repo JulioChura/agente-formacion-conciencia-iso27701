@@ -87,11 +87,21 @@ async def node_classify_intent(state: PIMSState) -> Dict[str, Any]:
     except Exception as e:
         logger.warning(f"Error clasificando con LLM, usando fallback heurístico: {e}")
         t = last_text.lower()
-        if any(w in t for w in ["correo", "enviar", "masiv", "inscribe", "matricular"]):
+        if any(w in t for w in ["formulario", "google form", "forms", "encuesta", "cuestionario"]):
+            intent = "formulario_capacitacion"
+        elif any(w in t for w in ["calendario", "recordatorio", "calendar", "agendar", "agenda", "evento", "meet"]):
+            intent = "agendar_calendario"
+        elif any(w in t for w in ["correo", "enviar", "masiv", "inscribe", "matricular"]):
             intent = "accion_masiva"
         elif any(w in t for w in ["usuarios", "quiénes", "quienes", "nuevos", "lista"]):
             intent = "consulta_usuarios"
-        elif any(w in t for w in ["iso", "ley", "29733", "27701", "a.3.17", "a.3.18", "norma", "articulo"]):
+        elif any(w in t for w in ["brecha", "gap", "skill", "competencia"]):
+            intent = "analisis_brechas"
+        elif any(w in t for w in ["mapa de calor", "heatmap", "sensibilizaci", "calor", "riesgo de pii", "riesgos pii"]):
+            intent = "mapa_calor_riesgos"
+        elif any(w in t for w in ["radar", "cobertura", "estamento"]):
+            intent = "radar_cobertura"
+        elif any(w in t for w in ["iso", "ley", "29733", "27701", "a.3.17", "norma", "articulo"]):
             intent = "consulta_normativa"
         elif any(w in t for w in ["inscrib", "firmar", "certificado"]):
             intent = "accion_individual"
@@ -185,6 +195,122 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
     user_rol = state.get("user_rol", "admin")
     conversacion_id = state.get("conversacion_id") or "conv_current"
     entidades = state.get("tool_args") or {}
+    intent = state.get("intent")
+
+    # Caso Formulario Google Forms
+    if intent == "formulario_capacitacion" or any(w in last_text.lower() for w in ["formulario", "google form", "forms", "encuesta", "cuestionario"]):
+        titulo = entidades.get("titulo_evento_o_form") or "Diagnóstico y Evaluación Formativa de Conciencia en Privacidad"
+        descripcion = "Formulario interactivo tipo Google Forms para evaluar competencias en la Ley 29733 e ISO/IEC 27701 (Control A.3.17)."
+        curso_id = entidades.get("formacion_id") or "f003"
+
+        destinatarios = []
+        nombres = []
+        with get_db_connection() as conn:
+            if entidades.get("rol"):
+                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE rol = ?", (entidades["rol"],)).fetchall()
+            elif "docente" in last_text.lower():
+                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE rol = 'docente'").fetchall()
+            elif "administrativo" in last_text.lower():
+                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE rol = 'administrativo'").fetchall()
+            else:
+                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE activo = 1 LIMIT 8").fetchall()
+
+            destinatarios = [u["id"] for u in u_rows]
+            nombres = [f"{u['nombre']} ({u['email']})" for u in u_rows]
+
+        preguntas = [
+            {
+                "id": "p1",
+                "tipo": "opcion_multiple",
+                "pregunta": "¿Cuál es el plazo máximo según el D.S. 016-2024-JUS para reportar una brecha de seguridad a la Autoridad Nacional de Datos Personales?",
+                "opciones": ["24 horas", "48 horas", "72 horas", "5 días hábiles"],
+                "respuesta_correcta": "24 horas",
+                "control_iso": "A.3.11"
+            },
+            {
+                "id": "p2",
+                "tipo": "opcion_multiple",
+                "pregunta": "Bajo la norma ISO/IEC 27701:2025 y la Ley N° 29733, ¿qué derechos comprende la sigla ARCO?",
+                "opciones": [
+                    "Acceso, Rectificación, Cancelación y Oposición",
+                    "Autorización, Registro, Control y Operación",
+                    "Almacenamiento, Respaldo, Cifrado y Organización"
+                ],
+                "respuesta_correcta": "Acceso, Rectificación, Cancelación y Oposición",
+                "control_iso": "A.3.17"
+            },
+            {
+                "id": "p3",
+                "tipo": "escala",
+                "pregunta": "¿Qué tan preparado se considera para identificar intentos de phishing dirigidos a su correo institucional?",
+                "escala_min": 1,
+                "escala_max": 5,
+                "etiqueta_min": "Muy vulnerable",
+                "etiqueta_max": "Totalmente preparado",
+                "control_iso": "A.3.17"
+            }
+        ]
+
+        payload = {
+            "titulo": titulo,
+            "descripcion": descripcion,
+            "curso_id": curso_id,
+            "preguntas": preguntas,
+            "destinatarios": destinatarios,
+            "preview": {
+                "tipo": "formulario_google_forms",
+                "titulo": titulo,
+                "descripcion": descripcion,
+                "preguntas_count": len(preguntas),
+                "preguntas": preguntas,
+                "destinatarios": nombres,
+                "total": len(nombres),
+                "modal_google_form": True
+            }
+        }
+        accion_rec = registrar_accion_pendiente(conversacion_id, "formulario_capacitacion", payload)
+        return {
+            "pending_action": accion_rec,
+            "requires_approval": True
+        }
+
+    # Caso Calendario / Recordatorio
+    elif intent == "agendar_calendario" or any(w in last_text.lower() for w in ["calendario", "recordatorio", "calendar", "agendar", "agenda", "evento"]):
+        titulo = entidades.get("titulo_evento_o_form") or "Taller Obligatorio: Privacidad de Datos y Control A.3.17"
+        fecha_inicio = entidades.get("fecha_evento") or (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT10:00:00")
+        duracion = 60
+        asistentes = []
+        with get_db_connection() as conn:
+            u_sample = conn.execute("SELECT id, email, nombre FROM usuarios WHERE activo = 1 LIMIT 6").fetchall()
+            asistentes = [f"{u['nombre']} ({u['email']})" for u in u_sample]
+            asistentes_emails = [u["email"] for u in u_sample]
+
+        meet_link = f"https://meet.google.com/unsa-{uuid.uuid4().hex[:4]}-{uuid.uuid4().hex[:3]}"
+        payload = {
+            "titulo": titulo,
+            "fecha_inicio": fecha_inicio,
+            "duracion_minutos": duracion,
+            "descripcion": "Sesión práctica sobre gestión de incidentes y principio de seguridad de la Ley 29733.",
+            "asistentes": asistentes_emails,
+            "ubicacion": "Google Meet UNSA (Virtual)",
+            "enlace_reunion": meet_link,
+            "preview": {
+                "tipo": "evento_calendario",
+                "titulo": titulo,
+                "fecha_inicio": fecha_inicio,
+                "duracion": f"{duracion} minutos",
+                "asistentes": asistentes,
+                "total": len(asistentes),
+                "ubicacion": "Google Meet UNSA (Virtual)",
+                "enlace_reunion": meet_link,
+                "recordatorio": "15 minutos antes por notificación push y correo"
+            }
+        }
+        accion_rec = registrar_accion_pendiente(conversacion_id, "agendar_calendario", payload)
+        return {
+            "pending_action": accion_rec,
+            "requires_approval": True
+        }
 
     tipo_accion = entidades.get("tipo_accion")
     es_correo = (tipo_accion == "correo") or any(w in last_text.lower() for w in ["correo", "mail", "envi", "notifica", "avisa", "escribe"])
@@ -418,9 +544,106 @@ async def node_generate_response(state: PIMSState) -> Dict[str, Any]:
         prompt_context += (
             "\nInstrucción: El usuario te ha saludado. Respóndele cordialmente de acuerdo a su rol institucional, "
             "dale la bienvenida y preséntate brevemente como el Agente #8 de Formación y Conciencia UNSA "
-            "(PIMS ISO/IEC 27701:2025 A.3.17/A.3.18 y Ley N° 29733). Explícale de forma amigable y clara qué consultas "
+            "(PIMS ISO/IEC 27701:2025 Control A.3.17 y Ley N° 29733). Explícale de forma amigable y clara qué consultas "
             "o acciones puede realizar contigo (verificar cumplimiento de capacitaciones, consultar normativas de privacidad, "
-            "revisar acuerdos NDA, o coordinar convocatorias).\n"
+            "explorar brechas competenciales, mapas de calor o coordinar convocatorias).\n"
+        )
+    elif intent == "analisis_brechas":
+        try:
+            from brechas import calcular_matriz_brechas
+            mb = calcular_matriz_brechas()
+            prompt_context += (
+                f"\nInstrucción Prioritaria: El usuario solicita la Matriz de Brechas de Competencia por Rol (Skill Gap Analysis) "
+                f"según el Control A.3.17 y Cláusula 7.2 de ISO/IEC 27701:2025 y Ley 29733 (Art. 19 / D.S. 003-2013-JUS Art. 38).\n"
+                f"DATOS CUANTITATIVOS REALES DEL SISTEMA:\n"
+                f"- Tasa de Cumplimiento Institucional: {mb['kpis']['cumplimiento_global_pct']}%\n"
+                f"- Brecha Institucional Promedio (Skill Gap): {mb['kpis']['gap_promedio_pct']}%\n"
+                f"- Meta Normativa: {mb['kpis']['meta_institucional_pct']}%\n"
+                f"- Gaps Críticos: {mb['kpis']['brechas_criticas_conteo']}\n"
+                f"- Cursos Vencidos: {mb['kpis']['total_cursos_vencidos']}\n"
+                f"- Resumen por Estamento:\n"
+            )
+            for r in mb["roles"]:
+                prompt_context += f"  * {r['nombre_rol']}: Cumplimiento {r['cumplimiento_pct']}% | Gap: {r['gap_pct']}% | Severidad: {r['severidad'].upper()} (Completados: {r['completados']}, Pendientes: {r['pendientes']}, Vencidos: {r['vencidos']}, Sin Asignar: {r['sin_asignar']})\n"
+        except Exception as e:
+            logger.warning(f"Error cargando matriz cuantitativa: {e}")
+
+        prompt_context += (
+            "\nPresenta en tu respuesta una tabla Markdown comparativa por rol con: Estamento, Cursos Clave, % Cumplimiento, % Brecha (Skill Gap), Severidad y Acción Inmediata. "
+            "Cita expresamente la Cláusula 7.2 (Competencia) y el Control A.3.17 de ISO/IEC 27701:2025, así como el Art. 38 del D.S. 003-2013-JUS. "
+            "Explica que los datos se han sincronizado con la Matriz de Brechas institucional e "
+            "INCLUYE OBLIGATORIAMENTE al final de tu respuesta el enlace interactivo markdown para abrir la pestaña: "
+            "[📊 Abrir Matriz de Brechas de Competencia (Skill Gap)](#tab=brechas)\n"
+        )
+    elif intent == "mapa_calor_riesgos":
+        try:
+            from heatmap import calcular_mapa_calor
+            hm = calcular_mapa_calor()
+            prompt_context += (
+                f"\nInstrucción Prioritaria: El usuario solicita el Mapa de Calor (Heatmap): Índice de Sensibilización sobre Riesgos de PII por Tema "
+                f"conforme a ISO/IEC 27701:2025 Control A.3.17.2, Control A.3.11 y Ley N° 29733 (Principio de Seguridad Art. 19).\n"
+                f"DATOS TERMOGRÁFICOS REALES DEL SISTEMA:\n"
+                f"- Índice Global de Sensibilización: {hm['kpis']['indice_global_sensibilizacion']}/100\n"
+                f"- Grado de Vulnerabilidad Institucional: {hm['kpis']['vulnerabilidad_promedio_pct']}%\n"
+                f"- Zona Térmica Crítica (Máxima alerta): {hm['kpis']['zona_critica'] if 'zona_critica' in hm['kpis'] else hm['kpis']['zona_termica_critica']}\n"
+                f"- Ejes en Alerta Roja: {hm['kpis']['ejes_en_alerta_roja']} de 6 dominios\n"
+                f"- Desglose por Eje Temático:\n"
+            )
+            for e in hm["ejes"]:
+                prompt_context += f"  * {e['nombre']} ({e['control_iso']}): Temperatura {e['temperatura_vulnerabilidad']}° ({e['etiqueta_termica']}) | Sensibilización {e['indice_sensibilizacion']}/100\n"
+        except Exception as e:
+            logger.warning(f"Error cargando datos de heatmap en agente: {e}")
+
+        prompt_context += (
+            "\nPresenta en tu respuesta una tabla Markdown termográfica con: Eje Temático, Control ISO, Nivel de Vulnerabilidad (°), Nivel Térmico y Medida Preventiva Sugerida. "
+            "Cita el Control A.3.17.2 y el Control A.3.11 de ISO/IEC 27701:2025, así como el D.S. N° 016-2024-JUS (Reporte de brechas en 24h). "
+            "Explica que los datos térmicos se han sincronizado con el Mapa de Calor institucional e "
+            "INCLUYE OBLIGATORIAMENTE al final de tu respuesta el enlace interactivo markdown para abrir la pestaña: "
+            "[🔥 Ver Mapa de Calor de Riesgos PII](#tab=heatmap)\n"
+        )
+    elif intent == "radar_cobertura":
+        try:
+            from radar import calcular_radar_cobertura
+            r_info = calcular_radar_cobertura()
+            rk = r_info["kpis"]
+            tabla_estamentos = "| Estamento | Padrón | Inscritos | Aprobados | % Cobertura | Estado Radar |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+            for em in r_info["estamentos"]:
+                tabla_estamentos += f"| {em['icono']} {em['nombre']} | {em['padron_total']} | {em['inscritos']} | {em['completados']} | **{em['cobertura_pct']}%** | {em['estado_radar']} |\n"
+
+            prompt_context += (
+                f"\nDatos cuantitativos del Radar de Cobertura por Estamento (Control A.3.17.3 ISO 27701 y Cláusula 7.2):\n"
+                f"- Cobertura Institucional Ponderada: {rk['cobertura_global_pct']}%\n"
+                f"- Eficacia Formativa Global: {rk['eficacia_global_pct']}%\n"
+                f"- Meta Institucional de Cobertura: {rk['meta_institucional_pct']}%\n"
+                f"- Brecha Global: {rk['brecha_global_pct']}%\n"
+                f"- Estamento Líder: {rk['estamento_lider']}\n"
+                f"- Estamento Rezagado: {rk['estamento_rezagado']}\n\n"
+                f"Tabla de Cobertura Multiaxial por Estamento Universitario:\n{tabla_estamentos}\n"
+                "INCLUYE OBLIGATORIAMENTE en tu respuesta la tabla de cobertura estamental Markdown, analiza la simetría del polígono "
+                "e INCLUYE al final el enlace interactivo markdown para abrir la pestaña: "
+                "[🕸️ Explorar Gráfico de Radar de Cobertura](#tab=radar)\n"
+            )
+        except Exception as e:
+            logger.warning(f"Error cargando radar en agente: {e}")
+            prompt_context += (
+                "\nInstrucción Prioritaria: El usuario solicita el Gráfico de Radar de Cobertura de Capacitación por Estamento Universitario "
+                "(Control A.3.17 de ISO/IEC 27701:2025). Explica cómo se audita el alcance formativo transversal entre Pregrado, Posgrado, "
+                "Docentes y Personal Administrativo para garantizar una cobertura superior a la meta institucional. "
+                "INCLUYE OBLIGATORIAMENTE al final de tu respuesta el enlace interactivo markdown para abrir la pestaña: "
+                "[🕸️ Explorar Gráfico de Radar de Cobertura](#tab=radar)\n"
+            )
+    elif intent == "formulario_capacitacion":
+        prompt_context += (
+            "\nInstrucción Prioritaria: Se ha preparado un Formulario de Evaluación y Diagnóstico interactivo estilo Google Forms "
+            "con preguntas clave sobre la Ley N° 29733 (Derechos ARCO, Principio de Seguridad) y la norma ISO/IEC 27701:2025 "
+            "(Control A.3.11 plazo de 24h para reporte de incidentes y Control A.3.17 toma de conciencia). "
+            "Explica al usuario que puede previsualizar el formulario interactivo en pantalla y confirmar el envío a los correos institucionales de los destinatarios.\n"
+        )
+    elif intent == "agendar_calendario":
+        prompt_context += (
+            "\nInstrucción Prioritaria: Se ha preparado una convocatoria formal de evento en los calendarios institucionales "
+            "(Google Calendar / Outlook mock) con enlace Google Meet y recordatorio automático para la capacitación en privacidad. "
+            "Indica al usuario que revise los detalles del evento y confirme para agendar y despachar las invitaciones.\n"
         )
     if rag:
         prompt_context += "\nEvidencias y Normativas Recuperadas (RAG):\n" + "\n".join(rag) + "\n"
@@ -493,9 +716,9 @@ def route_from_classify(state: PIMSState) -> str:
         return "human_approval"
     elif intent == "fuera_de_alcance":
         return "derive_response"
-    elif intent == "accion_masiva":
+    elif intent in ("accion_masiva", "formulario_capacitacion", "agendar_calendario"):
         return "prepare_action"
-    elif intent == "consulta_normativa":
+    elif intent in ("consulta_normativa", "analisis_brechas", "mapa_calor_riesgos", "radar_cobertura"):
         return "rag_search"
     elif intent in ("consulta_estado", "consulta_usuarios"):
         return "tool_call"

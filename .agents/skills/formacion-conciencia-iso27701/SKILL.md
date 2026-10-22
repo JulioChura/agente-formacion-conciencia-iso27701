@@ -1,9 +1,9 @@
 ---
 name: formacion-conciencia-iso27701
-description: Especificación técnica y catálogo de Herramientas MCP (Model Context Protocol) del Agente #8 PIMS UNSA (Formación, Concienciación y Confidencialidad ISO/IEC 27701:2025 Controles A.3.17 y A.3.18, Ley 29733). Diseñado para integración con el Orquestador Global Multiagente.
+description: Especificación técnica y catálogo de Herramientas MCP (Model Context Protocol) del Agente #8 PIMS UNSA (Formación, Concienciación y Cultura de Privacidad ISO/IEC 27701:2025 Control A.3.17, Ley 29733 Art. 38). Diseñado para integración con el Orquestador Global Multiagente.
 ---
 
-# Skill: Agente #8 — Formación, Conciencia y Gestión de Acuerdos (PIMS UNSA)
+# Skill: Agente #8 — Formación y Conciencia en Privacidad (PIMS UNSA)
 
 Este documento formaliza la especificación técnica del **Agente #8** dentro del ecosistema multiagente del **Privacy Information Management System (PIMS)** de la **Universidad Nacional de San Agustín de Arequipa (UNSA)**.
 
@@ -14,10 +14,9 @@ Este documento formaliza la especificación técnica del **Agente #8** dentro de
 | Metadato | Detalle Técnico |
 | :--- | :--- |
 | **Identificador** | `agente-formacion-conciencia-iso27701` (Agente #8) |
-| **Rol en el PIMS** | Copiloto del DPO y supervisor automatizado de competencias en privacidad |
-| **Control ISO 27701 A.3.17** | Formación continua, concienciación y evaluación de competencias en privacidad |
-| **Control ISO 27701 A.3.18** | Gestión, suscripción, seguimiento y renovación anual de Acuerdos de Confidencialidad (NDAs) |
-| **Marco Legal Nacional** | Ley N° 29733 (Art. 17 Deber de Secreto, Art. 19 Seguridad) y D.S. 003-2013-JUS (Art. 38 Capacitación) |
+| **Rol en el PIMS** | Copiloto del DPO y supervisor pedagógico de competencias y concienciación en privacidad |
+| **Control ISO 27701 A.3.17** | Formación continua, concienciación y evaluación de competencias en privacidad (Cláusulas 7.2 y 7.3) |
+| **Marco Legal Nacional** | Ley N° 29733 (Art. 19 Seguridad) y D.S. 003-2013-JUS (Art. 38 Capacitación Continua Obligatoria) |
 | **Protocolo de Integración** | **Model Context Protocol (FastMCP)** + **LangGraph StateGraph** |
 
 ---
@@ -39,7 +38,6 @@ El Agente #8 expone su servidor **FastMCP** (`backend/mcp_server.py`) para ser d
 |  [Tools de Dominio]                                                 |
 |   ├── Tool: consultar_estado_formacion()                            |
 |   ├── Tool: gestionar_alta_formacion()  ──────> MCP LMS Mock (Moodle)|
-|   ├── Tool: gestionar_acuerdo_confidencialidad() ─> MCP Firma Mock  |
 |   ├── Tool: generar_reporte_conciencia()                            |
 |   ├── Tool: listar_usuarios()                                       |
 |   └── Tool: enviar_correo_masivo() ───────────> MCP Correo Mock     |
@@ -65,7 +63,7 @@ El Agente #8 expone su servidor **FastMCP** (`backend/mcp_server.py`) para ser d
 Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/Desktop/REM/auditorioa/agente-formacion-conciencia-iso27701/backend/mcp_server.py)
 
 ### Tool 1: `consultar_estado_formacion`
-- **Propósito:** Evalúa el avance del personal frente a la matriz formativa obligatoria y verifica la vigencia de su Acuerdo de Confidencialidad.
+- **Propósito:** Evalúa el avance del personal frente a la matriz formativa obligatoria en privacidad.
 - **Firma:** `consultar_estado_formacion(user_id: str) -> dict`
 - **Parámetros:**
   - `user_id` *(str, requerido)*: Identificador institucional del usuario (ej: `carlos.ruiz`, `maria.lopez`).
@@ -74,8 +72,7 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
   - `usuario`: Datos de identidad, rol y facultad.
   - `resumen`: `total_formaciones`, `completadas`, `pendientes`, `vencidas`, `porcentaje_cumplimiento`.
   - `formaciones`: Lista detallada de cursos con fechas de vencimiento y URLs de certificados.
-  - `acuerdos_confidencialidad`: Historial de NDAs y estado de firma.
-- **Control ISO:** A.3.17 y A.3.18.
+- **Control ISO:** A.3.17 (Cláusulas 7.2 y 7.3).
 
 ---
 
@@ -84,7 +81,7 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
 - **Firma:** `gestionar_alta_formacion(user_id: str, formacion_id: str) -> dict`
 - **Parámetros:**
   - `user_id` *(str, requerido)*: Identificador del usuario a matricular.
-  - `formacion_id` *(str, requerido)*: Código de la formación (ej: `f001` Ley 29733, `f003` Gestión de Brechas, `f004` Derechos ARCO).
+  - `formacion_id` *(str, requerido)*: Código de la formación (ej: `f001` Ley 29733, `f002` Fundamentos PIMS, `f003` Cultura y Concienciación).
 - **Conector Externo Invocado:**
   - **`mcp_externos.lms_mock.matricular`**: Simula la integración con Moodle UNSA, genera ID de matrícula persistente en `matriculas_lms_mock` y audita la acción.
 - **Retorno:** `asignacion_id`, `curso`, `control_iso`, `fecha_vencimiento` (30 días), `lms_integracion`.
@@ -92,35 +89,87 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
 
 ---
 
-### Tool 3: `gestionar_acuerdo_confidencialidad`
-- **Propósito:** Administra el ciclo de vida de los Acuerdos de Confidencialidad y Secreto Profesional (emisión, firma y consulta).
-- **Firma:** `gestionar_acuerdo_confidencialidad(user_id: str, tipo: str, accion: str) -> dict`
-- **Parámetros:**
-  - `user_id` *(str, requerido)*: Identificador del titular.
-  - `tipo` *(str, default="NDA General UNSA")*: Tipo de acuerdo (`"NDA Docente UNSA"`, `"NDA Administrativo"`, `"NDA Externo"`).
-  - `accion` *(str, default="consultar")*: `"consultar"`, `"crear"` o `"firmar"`.
-- **Conector Externo Invocado:**
-  - **`mcp_externos.firma_mock.solicitar_firma`**: Simula la plataforma de firma electrónica (DocuSign/Firma Digital UNSA), estampando fecha de vigencia por 365 días y registrando en `firmas_mock`.
-- **Retorno:** `nda_id`, `estado`, `fecha_firma`, `fecha_vencimiento`, `firma_integracion`.
-- **Control ISO:** A.3.18 (Ley 29733 Art. 17).
-
----
-
-### Tool 4: `generar_reporte_conciencia`
-- **Propósito:** Agrega y consolida métricas cuantitativas de cumplimiento para auditorías PIMS del DPO y decanatos.
+### Tool 3: `generar_reporte_conciencia`
+- **Propósito:** Agrega y consolida métricas cuantitativas de avance y sensibilización para auditorías PIMS del DPO y decanatos.
 - **Firma:** `generar_reporte_conciencia(facultad: Optional[str] = None) -> dict`
 - **Parámetros:**
   - `facultad` *(str, opcional)*: Nombre de la facultad a filtrar (ej: `"Ingeniería"`, `"Medicina"`, `"Derecho"`). Si se omite, calcula la métrica global de la universidad.
 - **Retorno:**
   - `total_usuarios`: Número de personas evaluadas.
-  - `porcentaje_cumplimiento_cursos`: Tasa de finalización formativa.
-  - `porcentaje_firmas_nda`: Tasa de acuerdos firmados y vigentes.
-  - `alertas`: Lista de dependencias con cumplimiento inferior al umbral del 80%.
+  - `tasa_cumplimiento_formacion_pct`: Tasa de finalización formativa.
+  - `formaciones`: Detalle de cursos completados, pendientes y vencidos.
 - **Control ISO:** A.3.17 (Cláusula 7.4).
 
 ---
 
-### Tool 5: `listar_usuarios`
+### Tool 4: `evaluar_matriz_brechas`
+- **Propósito:** Computa la Matriz de Brechas de Competencia por Rol (Skill Gap Analysis) cruzando usuarios activos contra requisitos formativos normativos.
+- **Firma:** `evaluar_matriz_brechas(rol: Optional[str] = None) -> dict`
+- **Parámetros:**
+  - `rol` *(str, opcional)*: Filtrar por estamento (`"docente"`, `"administrativo"`, `"jefe"`, `"admin"`). Si se omite, calcula la matriz integral universitaria.
+- **Retorno:**
+  - `normas_aplicadas`: Lista de estándares (ISO 27701 Cl. 7.2, 7.3, A.3.17, A.3.11, Ley 29733 Art. 38).
+  - `kpis`: `cumplimiento_global_pct`, `gap_promedio_pct`, `meta_institucional_pct` (85%), `brechas_criticas_conteo`.
+  - `roles`: Desglose detallado por rol con competencias, % de brecha, severidad y personal afectado.
+- **Control ISO:** Cláusula 7.2 (Competencia), Cláusula 7.3 (Toma de conciencia) y Control A.3.17.
+
+---
+
+### Tool 5: `evaluar_mapa_calor`
+- **Propósito:** Computa el Mapa de Calor (Heatmap) de Vulnerabilidad y Sensibilización sobre Riesgos PII en 6 dominios temáticos clave.
+- **Firma:** `evaluar_mapa_calor(facultad: Optional[str] = None) -> dict`
+- **Parámetros:**
+  - `facultad` *(str, opcional)*: Filtrar por unidad académica o facultad (ej: `"Ingeniería"`, `"Medicina"`).
+- **Retorno:**
+  - `kpis`: `indice_global_sensibilizacion` (0-100), `vulnerabilidad_promedio_pct`, `zona_termica_critica`, `ejes_en_alerta_roja`.
+  - `ejes`: 6 dominios con su temperatura (°), índice, nivel térmico y estado de cursos.
+  - `matriz_bidimensional`: Distribución de calor térmico cruzada (Eje x Facultad).
+- **Control ISO:** Control A.3.17.2, Control A.3.11 y Ley N° 29733 Art. 19.
+
+---
+
+### Tool 6: `evaluar_radar_cobertura`
+- **Propósito:** Computa el Gráfico de Radar de Cobertura Multiaxial por Estamento Universitario (Docentes, Administrativos, Jefaturas, TI y Auditoría).
+- **Firma:** `evaluar_radar_cobertura(estamento: Optional[str] = None, facultad: Optional[str] = None) -> dict`
+- **Parámetros:**
+  - `estamento` *(str, opcional)*: Filtrar por estamento universitario (`"docente"`, `"administrativo"`, `"jefe"`, `"admin"`, `"auditor"`).
+  - `facultad` *(str, opcional)*: Filtrar por unidad académica (ej: `"Ingeniería"`, `"Medicina"`).
+- **Retorno:**
+  - `kpis`: `cobertura_global_pct`, `eficacia_global_pct`, `meta_institucional_pct` (90%), `estamento_lider`, `estamento_rezagado`.
+  - `estamentos`: Detalle multiaxial de padrón, inscritos, aprobados, tasas de cobertura y estado del radar.
+  - `radar_chart`: Coordenadas poligonales SVG calculadas para renderizar el Spider Chart.
+- **Control ISO:** Control A.3.17.3, Cláusula 7.2 (Competencia) y Ley N° 29733 Art. 19.
+
+---
+
+### Tool 7: `crear_formulario_capacitacion`
+- **Propósito:** Genera y gestiona formularios interactivos tipo Google Forms / encuestas formativas para medir el nivel de conciencia y evaluar conocimientos en privacidad.
+- **Firma:** `crear_formulario_capacitacion(titulo: str, descripcion: str, curso_id: Optional[str] = None, preguntas: Optional[list] = None, destinatarios: Optional[list] = None) -> dict`
+- **Parámetros:**
+  - `titulo` *(str)*: Nombre formal del formulario o cuestionario de evaluación.
+  - `descripcion` *(str)*: Instrucciones para los participantes y referencia al curso PIMS.
+  - `preguntas` *(list, opcional)*: Lista estructurada de preguntas con opciones múltiples, escalas de vulnerabilidad y control ISO asociado.
+  - `destinatarios` *(list, opcional)*: Lista de correos o IDs de personal convocados a responder.
+- **Retorno:** `form_id`, `enlace_formulario`, `total_preguntas`, `destinatarios`, `mensaje`.
+- **Protocolo de Seguridad:** Requiere aprobación previa mediante **Human-in-the-Loop (HITL)** para previsualizar el formulario y autorizar el despacho masivo.
+
+---
+
+### Tool 8: `programar_evento_calendario`
+- **Propósito:** Agenda sesiones formativas, seminarios y recordatorios en los calendarios institucionales (Google Calendar / Outlook mock) con sincronización de invitaciones y enlace Google Meet.
+- **Firma:** `programar_evento_calendario(titulo: str, fecha_inicio: str, duracion_minutos: int, descripcion: str, asistentes: list, ubicacion: str, enlace_reunion: str) -> dict`
+- **Parámetros:**
+  - `titulo` *(str)*: Asunto del evento o taller formativo.
+  - `fecha_inicio` *(str)*: Fecha y hora en formato ISO (ej: `"2026-10-26T10:00:00"`).
+  - `duracion_minutos` *(int, default=60)*: Duración de la sesión.
+  - `asistentes` *(list)*: Direcciones de correo electrónico del personal convocado.
+  - `ubicacion` *(str)*: Google Meet o sala física universitaria.
+- **Retorno:** `evento_id`, `fecha_inicio`, `enlace_reunion`, `recordatorio` (15 min antes), `asistentes`.
+- **Protocolo de Seguridad:** Requiere aprobación previa mediante **Human-in-the-Loop (HITL)** para confirmar fecha, hora y lista de invitados.
+
+---
+
+### Tool 9: `listar_usuarios`
 - **Propósito:** Consulta y segmenta el personal aplicando control de acceso basado en roles (RBAC).
 - **Firma:** `listar_usuarios(filtros: dict, solicitante_rol: str, solicitante_facultad: str, solicitante_id: str) -> dict`
 - **Parámetros:**
@@ -131,8 +180,8 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
 
 ---
 
-### Tool 6: `enviar_correo_masivo`
-- **Propósito:** Envío auditado de convocatorias, recordatorios de vencimiento y notificaciones preventivas con supervisión humana.
+### Tool 10: `enviar_correo_masivo`
+- **Propósito:** Envío auditado de convocatorias a talleres, recordatorios de vencimiento de cursos y notificaciones preventivas con supervisión humana.
 - **Firma:** `enviar_correo_masivo(user_ids: list, asunto: str, cuerpo: str, remitente_id: str) -> dict`
 - **Parámetros:**
   - `user_ids` *(list)*: Lista de IDs de usuarios o direcciones de correo electrónico.
@@ -151,19 +200,21 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
 
 ---
 
-## 4. Herramienta de Recuperación Aumentada (Motor RAG Semántico)
+## 4. Estándar de Excelencia y Artesanía en Respuestas (Diseño Impeccable)
 
-Ubicación del código fuente: [`backend/rag.py`](file:///c:/Users/dhuam/Desktop/REM/auditorioa/agente-formacion-conciencia-iso27701/backend/rag.py)
+Para garantizar una experiencia de usuario de nivel institucional y erradicar patrones de respuestas genéricas o descuidadas, el Agente debe ceñirse a las siguientes directivas de artesanía:
 
-- **Colección `normas_iso` (1,285 fragmentos):** Búsqueda semántica densa sobre los textos integrales de ISO/IEC 27701:2025, ISO/IEC 27001:2022, ISO/IEC 27002, ISO/IEC 29100, Ley N° 29733 y D.S. 016-2024-JUS.
-- **Colección `politicas_negocio` (319 fragmentos):** Recuperación de directivas universitarias, Estatuto de la UNSA, Código de Ética, Directiva de Gestión de Brechas y MOF/ROF institucional.
-- **Embeddings:** Vectorización local con modelo ONNX `all-MiniLM-L6-v2` (distancia coseno).
+1. **Tipografía y Estructura Jerárquica:**
+   - Utilizar Markdown estructurado con títulos claros (`###`), tablas comparativas cuando existan métricas o fechas, y bloques de código para identificadores (`fu_001`, `f001`, hashes SHA-256).
+   - Evitar bloques densos e interminables de texto; priorizar listas con viñetas temáticas y descansos visuales.
 
----
+2. **Cero Relleno ("No AI Fluff"):**
+   - Prohibido utilizar introducciones o conclusiones vacías (*"¡Hola! Claro que sí, con mucho gusto te ayudo con eso..."*).
+   - Iniciar inmediatamente con la respuesta concreta, el diagnóstico o la acción solicitada.
 
-## 5. Gobernanza y Protocolo Human-in-the-Loop (HITL)
+3. **Rigor Jurídico Agustino:**
+   - Citar siempre con precisión el marco normativo aplicable: **Control ISO/IEC 27701:2025 A.3.17**, **Ley N° 29733** y **D.S. 003-2013-JUS Art. 38**.
 
-Cualquier acción de escritura masiva o modificación de estado que afecte al personal se rige por el principio de supervisión humana:
-1. **Fase de Preparación (`prepare_action`):** El agente extrae entidades, redacta la propuesta y genera un registro temporal en `acciones_pendientes`.
-2. **Fase de Supervisión (`human_approval`):** Se emite el evento SSE `approval_required` hacia la interfaz gráfica (`TarjetaConfirmacion.vue`) o se procesa la confirmación en lenguaje natural libre (*"sí, procede"*, *"adelante"*).
-3. **Fase de Ejecución (`execute_action`):** Solo tras la confirmación explícita se invoca la herramienta MCP de escritura correspondiente y se elimina la acción pendiente.
+4. **Accionabilidad Proactiva:**
+   - Al finalizar cada interacción, sugerir los siguientes pasos institucionales lógicos (ej: *"¿Deseas que redacte la convocatoria por correo para los 5 usuarios pendientes?"*).
+

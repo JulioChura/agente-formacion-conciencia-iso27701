@@ -68,6 +68,13 @@ export const api = {
         })
       });
 
+      if (response.status === 401) {
+        localStorage.removeItem('pims_token');
+        localStorage.removeItem('pims_user');
+        window.location.href = '/login';
+        throw new Error('Sesión no válida o expirada. Redirigiendo a inicio de sesión...');
+      }
+
       if (!response.ok) {
         throw new Error(`Error HTTP: ${response.status}`);
       }
@@ -154,6 +161,88 @@ export const api = {
       headers: getHeaders()
     });
     if (!res.ok) throw new Error('Error al consultar auditoría de correos');
+    return res.json();
+  },
+
+  async getMatrizBrechas(rol = null) {
+    const query = rol ? `?rol=${encodeURIComponent(rol)}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/brechas${query}`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error al cargar la Matriz de Brechas');
+    return res.json();
+  },
+
+  async diagnosticarBrechas() {
+    const res = await fetch(`${API_BASE}/dashboard/brechas/diagnosticar`, {
+      method: 'POST',
+      headers: getHeaders()
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error al ejecutar diagnóstico IA de brechas');
+    }
+    return res.json();
+  },
+
+  async getHeatmap(facultad = null) {
+    const query = facultad ? `?facultad=${encodeURIComponent(facultad)}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/heatmap${query}`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error al cargar el Mapa de Calor');
+    return res.json();
+  },
+
+  async diagnosticarHeatmap() {
+    const res = await fetch(`${API_BASE}/dashboard/heatmap/diagnosticar`, {
+      method: 'POST',
+      headers: getHeaders()
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error al ejecutar diagnóstico IA de mapa de calor');
+    }
+    return res.json();
+  },
+
+  async getRadar(estamento = null, facultad = null) {
+    const params = new URLSearchParams();
+    if (estamento) params.append('estamento', estamento);
+    if (facultad) params.append('facultad', facultad);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/radar${qs}`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error al cargar el Radar de Cobertura');
+    return res.json();
+  },
+
+  async diagnosticarRadar() {
+    const res = await fetch(`${API_BASE}/dashboard/radar/diagnosticar`, {
+      method: 'POST',
+      headers: getHeaders()
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error al ejecutar diagnóstico IA de radar');
+    }
+    return res.json();
+  },
+
+  async getFormularios() {
+    const res = await fetch(`${API_BASE}/formularios`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error al cargar formularios de capacitación');
+    return res.json();
+  },
+
+  async getEventosCalendario() {
+    const res = await fetch(`${API_BASE}/eventos/calendario`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error al cargar eventos del calendario');
     return res.json();
   }
 };

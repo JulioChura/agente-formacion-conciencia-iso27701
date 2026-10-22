@@ -4,7 +4,7 @@
       <div class="login-header">
         <span class="unsa-badge">PIMS UNSA • ISO 27701:2025</span>
         <h1>Agente de Formación y Conciencia</h1>
-        <p>Controles A.3.17 & A.3.18 • Ley 29733 (Perú)</p>
+        <p>Control A.3.17 • Ley 29733 (Perú)</p>
       </div>
 
       <div v-if="errorMessage" class="error-msg">

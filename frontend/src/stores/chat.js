@@ -9,9 +9,41 @@ export const useChatStore = defineStore('chat', {
     isStreaming: false,
     streamingText: '',
     pendingApproval: null, // { action_id, tipo, preview: {destinatarios, asunto, cuerpo} }
-    dashboardData: null
+    dashboardData: null,
+    activeTab: 'chat', // 'chat' | 'brechas' | 'heatmap' | 'radar'
+    matrizBrechas: null,
+    loadingBrechas: false,
+    iaDiagnosing: false,
+    selectedBrechasRol: 'todos',
+    heatmapData: null,
+    loadingHeatmap: false,
+    iaDiagnosingHeatmap: false,
+    selectedHeatmapFacultad: 'todas',
+    radarData: null,
+    loadingRadar: false,
+    iaDiagnosingRadar: false,
+    selectedRadarEstamento: 'todos',
+    showGoogleFormModal: false,
+    googleFormData: null
   }),
   actions: {
+    setActiveTab(tab) {
+      this.activeTab = tab;
+      if (tab === 'brechas' && !this.matrizBrechas) {
+        this.loadMatrizBrechas();
+      } else if (tab === 'heatmap' && !this.heatmapData) {
+        this.loadHeatmap();
+      } else if (tab === 'radar' && !this.radarData) {
+        this.loadRadar();
+      }
+    },
+    setSelectedBrechasRol(rol) {
+      this.selectedBrechasRol = rol;
+    },
+    setSelectedHeatmapFacultad(fac) {
+      this.selectedHeatmapFacultad = fac;
+      this.loadHeatmap(fac === 'todas' ? null : fac);
+    },
     async loadConversaciones() {
       try {
         const convs = await api.getConversaciones();
@@ -123,6 +155,97 @@ export const useChatStore = defineStore('chat', {
       } catch (err) {
         console.error('Error cargando estado de dashboard:', err);
       }
+    },
+
+    async loadMatrizBrechas(rol = null) {
+      this.loadingBrechas = true;
+      try {
+        const data = await api.getMatrizBrechas(rol);
+        this.matrizBrechas = data;
+      } catch (err) {
+        console.error('Error cargando la Matriz de Brechas:', err);
+      } finally {
+        this.loadingBrechas = false;
+      }
+    },
+
+    async ejecutarDiagnosticoBrechasIA() {
+      this.iaDiagnosing = true;
+      try {
+        const data = await api.diagnosticarBrechas();
+        this.matrizBrechas = data;
+        return data;
+      } catch (err) {
+        console.error('Error ejecutando diagnóstico IA de brechas:', err);
+        throw err;
+      } finally {
+        this.iaDiagnosing = false;
+      }
+    },
+
+    async loadHeatmap(facultad = null) {
+      this.loadingHeatmap = true;
+      try {
+        const data = await api.getHeatmap(facultad);
+        this.heatmapData = data;
+      } catch (err) {
+        console.error('Error cargando el Mapa de Calor:', err);
+      } finally {
+        this.loadingHeatmap = false;
+      }
+    },
+
+    async ejecutarDiagnosticoHeatmapIA() {
+      this.iaDiagnosingHeatmap = true;
+      try {
+        const data = await api.diagnosticarHeatmap();
+        this.heatmapData = data;
+        return data;
+      } catch (err) {
+        console.error('Error ejecutando diagnóstico IA de heatmap:', err);
+        throw err;
+      } finally {
+        this.iaDiagnosingHeatmap = false;
+      }
+    },
+
+    async loadRadar(estamento = null, facultad = null) {
+      this.loadingRadar = true;
+      try {
+        const data = await api.getRadar(estamento, facultad);
+        this.radarData = data;
+      } catch (err) {
+        console.error('Error cargando el Radar de Cobertura:', err);
+      } finally {
+        this.loadingRadar = false;
+      }
+    },
+
+    async ejecutarDiagnosticoRadarIA() {
+      this.iaDiagnosingRadar = true;
+      try {
+        const data = await api.diagnosticarRadar();
+        this.radarData = data;
+        return data;
+      } catch (err) {
+        console.error('Error ejecutando diagnóstico IA de radar:', err);
+        throw err;
+      } finally {
+        this.iaDiagnosingRadar = false;
+      }
+    },
+
+    openGoogleFormModal(formData = null) {
+      if (formData) {
+        this.googleFormData = formData;
+      } else if (this.pendingApproval?.preview?.modal_google_form) {
+        this.googleFormData = this.pendingApproval.preview;
+      }
+      this.showGoogleFormModal = true;
+    },
+
+    closeGoogleFormModal() {
+      this.showGoogleFormModal = false;
     }
   }
 });

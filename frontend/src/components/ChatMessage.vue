@@ -7,7 +7,7 @@
       <div v-if="message.rol === 'user'" class="user-text">
         {{ message.contenido }}
       </div>
-      <div v-else class="markdown-body" v-html="renderedMarkdown"></div>
+      <div v-else class="markdown-body" v-html="renderedMarkdown" @click="handleBodyClick"></div>
     </div>
   </div>
 </template>
@@ -15,6 +15,9 @@
 <script setup>
 import { computed } from 'vue';
 import { marked } from 'marked';
+import { useChatStore } from '../stores/chat';
+
+const chatStore = useChatStore();
 
 const props = defineProps({
   message: {
@@ -31,4 +34,18 @@ const renderedMarkdown = computed(() => {
     return props.message.contenido;
   }
 });
+
+function handleBodyClick(event) {
+  const target = event.target.closest('a');
+  if (target) {
+    const href = target.getAttribute('href') || '';
+    if (href.includes('#tab=')) {
+      event.preventDefault();
+      const tabName = href.split('#tab=')[1];
+      if (tabName) {
+        chatStore.setActiveTab(tabName);
+      }
+    }
+  }
+}
 </script>

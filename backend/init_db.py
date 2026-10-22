@@ -62,7 +62,7 @@ def inicializar_base_de_datos():
     formaciones = [
         ("f001", "Protección de Datos Personales - Ley 29733", "Aspectos fundamentales de la ley peruana y tratamiento legítimo de datos personales en el entorno universitario.", "docentes y administrativos", 90, "A.3.17", fecha_antigua),
         ("f002", "ISO 27701:2025 - Fundamentos de Privacidad", "Gestión del Sistema PIMS institucional, roles de privacidad y gobierno de la información.", "jefes y admin", 120, "A.3.17", fecha_antigua),
-        ("f003", "Acuerdos de Confidencialidad - NDA", "Importancia del secreto profesional, cláusulas de confidencialidad y responsabilidades éticas y legales.", "todos", 45, "A.3.18", fecha_antigua),
+        ("f003", "Cultura y Concienciación en Privacidad de Datos", "Taller de sensibilización para la prevención del phishing, manejo seguro de contraseñas y custodia de expedientes universitarios.", "todos", 60, "A.3.17", fecha_antigua),
         ("f004", "Cómo reportar una brecha de datos", "Protocolo ante incidentes de fuga de información y notificación inmediata a la Autoridad Nacional.", "todos", 60, "A.3.11", fecha_antigua),
         ("f005", "Derechos de los titulares de datos", "Atención y gestión de derechos ARCO (Acceso, Rectificación, Cancelación y Oposición) para personal de ventanilla.", "administrativos", 60, "A.3.17", fecha_antigua)
     ]
@@ -91,21 +91,6 @@ def inicializar_base_de_datos():
         ("fu_n06", "nuevo5", "f001", "pendiente", fecha_reciente, None, futuro_fecha, None),
     ]
 
-    # Acuerdos de Confidencialidad (NDAs)
-    acuerdos = [
-        ("nda_001", "admin", "NDA Institucional", "firmado", fecha_antigua, fecha_antigua, futuro_fecha, "https://pims.unsa.edu.pe/ndas/nda_admin.pdf"),
-        ("nda_002", "maria.lopez", "NDA Jefatura", "firmado", fecha_antigua, hace_un_mes, futuro_fecha, "https://pims.unsa.edu.pe/ndas/nda_maria.pdf"),
-        ("nda_003", "juan.perez", "NDA Docente", "pendiente", hace_un_mes, None, futuro_fecha, None),
-        ("nda_004", "ana.gomez", "NDA Docente", "firmado", fecha_antigua, hace_un_mes, futuro_fecha, "https://pims.unsa.edu.pe/ndas/nda_ana.pdf"),
-        ("nda_005", "carlos.ruiz", "NDA Tratamiento RRHH", "firmado", fecha_antigua, hace_un_mes, futuro_fecha, "https://pims.unsa.edu.pe/ndas/nda_carlos.pdf"),
-        # Nuevos con NDA pendiente
-        ("nda_n01", "nuevo1", "NDA Incorporación Docente", "pendiente", fecha_reciente, None, futuro_fecha, None),
-        ("nda_n02", "nuevo2", "NDA Incorporación Docente", "pendiente", fecha_reciente, None, futuro_fecha, None),
-        ("nda_n03", "nuevo3", "NDA Personal Administrativo", "pendiente", fecha_reciente, None, futuro_fecha, None),
-        ("nda_n04", "nuevo4", "NDA Personal Administrativo", "pendiente", fecha_reciente, None, futuro_fecha, None),
-        ("nda_n05", "nuevo5", "NDA Incorporación Docente", "pendiente", fecha_reciente, None, futuro_fecha, None),
-    ]
-
     # 3 Conversaciones de ejemplo
     conv1_id = "c1111111-1111-1111-1111-111111111111"
     conv2_id = "c2222222-2222-2222-2222-222222222222"
@@ -114,16 +99,16 @@ def inicializar_base_de_datos():
     conversaciones = [
         (conv1_id, "admin", "Consulta sobre estado de personal nuevo", fecha_reciente, fecha_reciente),
         (conv2_id, "juan.perez", "Mis cursos obligatorios pendientes", hace_un_mes, hace_un_mes),
-        (conv3_id, "maria.lopez", "Cumplimiento del equipo de Ingeniería", hace_un_mes, hace_un_mes)
+        (conv3_id, "maria.lopez", "Cumplimiento de formación del equipo de Ingeniería", hace_un_mes, hace_un_mes)
     ]
 
     mensajes = [
         (conv1_id, "user", "¿Quiénes son los usuarios nuevos?", fecha_reciente),
-        (conv1_id, "assistant", "Estimado Administrador, se identifican 5 usuarios registrados recientemente: Luis Mendoza (Docente Ingeniería), Carla Ríos (Docente Medicina), Diego Paredes (Administrativo RRHH), Valeria Núñez (Administrativo Biblioteca) y Andrés Quispe (Docente Derecho).", fecha_reciente),
+        (conv1_id, "assistant", "Estimado Administrador, se identifican 5 usuarios registrados recientemente: Luis Mendoza (Docente Ingeniería), Carla Ríos (Docente Medicina), Diego Paredes (Administrativo RRHH), Valeria Núñez (Administrativo Biblioteca) y Andrés Quispe (Docente Derecho). Todos tienen asignaciones formativas pendientes.", fecha_reciente),
         (conv2_id, "user", "¿Qué me falta completar este semestre?", hace_un_mes),
-        (conv2_id, "assistant", "Profesor Juan Pérez, según el control A.3.17 de ISO 27701:2025 y la Ley N° 29733, registra 2 formaciones pendientes: 'Protección de Datos Personales' y 'Acuerdos de Confidencialidad'. Asimismo, la formación 'Cómo reportar una brecha de datos' se encuentra vencida.", hace_un_mes),
-        (conv3_id, "user", "¿Cómo va el cumplimiento de confidencialidad en mi facultad?", hace_un_mes),
-        (conv3_id, "assistant", "Ing. María López, en la Facultad de Ingeniería el 50% de los docentes han suscrito su NDA correspondiente al control A.3.18. ¿Desea que preparemos un recordatorio institucional?", hace_un_mes)
+        (conv2_id, "assistant", "Profesor Juan Pérez, según el control A.3.17 de ISO 27701:2025 y la Ley N° 29733, registra 2 formaciones pendientes: 'Protección de Datos Personales' y 'Cultura y Concienciación en Privacidad de Datos'. Asimismo, la formación 'Cómo reportar una brecha de datos' se encuentra vencida.", hace_un_mes),
+        (conv3_id, "user", "¿Cómo va el cumplimiento de formación en mi facultad?", hace_un_mes),
+        (conv3_id, "assistant", "Ing. María López, en la Facultad de Ingeniería el 65% de los docentes han completado sus cursos de formación obligatorios bajo el control A.3.17. ¿Desea que preparemos una convocatoria para los docentes pendientes?", hace_un_mes)
     ]
 
     with get_db_connection() as conn:
@@ -132,13 +117,11 @@ def inicializar_base_de_datos():
         # Limpiar datos previos si existen
         cursor.execute("DELETE FROM mensajes")
         cursor.execute("DELETE FROM conversaciones")
-        cursor.execute("DELETE FROM acuerdos_confidencialidad")
         cursor.execute("DELETE FROM formacion_usuario")
         cursor.execute("DELETE FROM formaciones")
         cursor.execute("DELETE FROM usuarios")
         cursor.execute("DELETE FROM correos_enviados")
         cursor.execute("DELETE FROM matriculas_lms_mock")
-        cursor.execute("DELETE FROM firmas_mock")
         cursor.execute("DELETE FROM acciones_pendientes")
         cursor.execute("DELETE FROM evidencias")
         cursor.execute("DELETE FROM audit_log")
@@ -170,15 +153,6 @@ def inicializar_base_de_datos():
             asignaciones
         )
 
-        # Insertar acuerdos
-        cursor.executemany(
-            """
-            INSERT INTO acuerdos_confidencialidad (id, user_id, tipo, estado, fecha_solicitud, fecha_firma, fecha_vencimiento, documento_url)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            acuerdos
-        )
-
         # Insertar conversaciones
         cursor.executemany(
             """
@@ -202,7 +176,7 @@ def inicializar_base_de_datos():
     print("[OK] Base de datos SQLite inicializada exitosamente:")
     print("   - 15 usuarios precargados (10 antiguos + 5 nuevos).")
     print("   - 5 formaciones ISO 27701 y Ley 29733.")
-    print("   - Asignaciones de formación y NDAs sintéticos.")
+    print("   - Asignaciones de formación sintéticas (Control A.3.17).")
     print("   - 3 conversaciones y 6 mensajes de ejemplo.")
     print("   - 0 correos enviados inicialmente (listo para flujo de envío masivo).")
 

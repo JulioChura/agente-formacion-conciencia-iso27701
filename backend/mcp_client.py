@@ -26,12 +26,6 @@ class MCPClient:
                     formacion_id=args.get("formacion_id")
                 )
 
-            elif tool_name == "gestionar_acuerdo_confidencialidad":
-                return mcp_server.gestionar_acuerdo_confidencialidad(
-                    user_id=args.get("user_id"),
-                    tipo=args.get("tipo", "NDA General UNSA"),
-                    accion=args.get("accion", "consultar")
-                )
 
             elif tool_name == "consultar_estado_formacion":
                 return mcp_server.consultar_estado_formacion(
@@ -41,6 +35,44 @@ class MCPClient:
             elif tool_name == "generar_reporte_conciencia":
                 return mcp_server.generar_reporte_conciencia(
                     facultad=args.get("facultad")
+                )
+
+            elif tool_name == "evaluar_matriz_brechas":
+                return mcp_server.evaluar_matriz_brechas(
+                    rol=args.get("rol")
+                )
+
+            elif tool_name == "evaluar_mapa_calor":
+                return mcp_server.evaluar_mapa_calor(
+                    facultad=args.get("facultad")
+                )
+
+            elif tool_name == "evaluar_radar_cobertura":
+                return mcp_server.evaluar_radar_cobertura(
+                    estamento=args.get("estamento"),
+                    facultad=args.get("facultad")
+                )
+
+            elif tool_name == "crear_formulario_capacitacion":
+                return mcp_server.crear_formulario_capacitacion(
+                    titulo=args.get("titulo", "Evaluación de Privacidad UNSA"),
+                    descripcion=args.get("descripcion", "Cuestionario de Diagnóstico y Toma de Conciencia ISO 27701"),
+                    curso_id=args.get("curso_id"),
+                    preguntas=args.get("preguntas"),
+                    destinatarios=args.get("destinatarios"),
+                    solicitante_id=args.get("solicitante_id", "admin")
+                )
+
+            elif tool_name == "programar_evento_calendario":
+                return mcp_server.programar_evento_calendario(
+                    titulo=args.get("titulo", "Taller de Concienciación ISO 27701"),
+                    fecha_inicio=args.get("fecha_inicio", "2026-10-26T10:00:00"),
+                    duracion_minutos=args.get("duracion_minutos", 60),
+                    descripcion=args.get("descripcion", "Sesión formativa obligatoria sobre protección de datos personales"),
+                    asistentes=args.get("asistentes"),
+                    ubicacion=args.get("ubicacion", "Google Meet UNSA (Virtual)"),
+                    enlace_reunion=args.get("enlace_reunion"),
+                    solicitante_id=args.get("solicitante_id", "admin")
                 )
 
             elif tool_name == "listar_usuarios":

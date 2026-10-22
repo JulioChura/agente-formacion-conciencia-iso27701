@@ -77,22 +77,11 @@ def init_schema():
         );
         """)
 
-        # 4. Acuerdos de Confidencialidad (NDAs)
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS acuerdos_confidencialidad (
-            id TEXT PRIMARY KEY,
-            user_id TEXT NOT NULL,
-            tipo TEXT NOT NULL,
-            estado TEXT NOT NULL CHECK(estado IN ('pendiente', 'firmado', 'vencido', 'revocado')),
-            fecha_solicitud TEXT NOT NULL,
-            fecha_firma TEXT,
-            fecha_vencimiento TEXT,
-            documento_url TEXT,
-            FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE
-        );
-        """)
+        # Purgar tablas obsoletas de NDA y firmas si existen
+        cursor.execute("DROP TABLE IF EXISTS acuerdos_confidencialidad;")
+        cursor.execute("DROP TABLE IF EXISTS firmas_mock;")
 
-        # 5. Evidencias
+        # 4. Evidencias
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS evidencias (
             id TEXT PRIMARY KEY,
@@ -103,6 +92,18 @@ def init_schema():
             hash_sha256 TEXT NOT NULL,
             created_at TEXT NOT NULL,
             FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE SET NULL
+        );
+        """)
+
+        # 5. Evaluaciones y Dictámenes de Control (ISO 27701 Cláusula 7.2.d)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS evaluaciones_control (
+            id TEXT PRIMARY KEY,
+            solicitante_id TEXT NOT NULL,
+            nombre_caso TEXT NOT NULL,
+            alcance_json TEXT NOT NULL,
+            resultado_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
         );
         """)
 
@@ -167,18 +168,7 @@ def init_schema():
         );
         """)
 
-        # 11. Firmas Mock (Mock persistente)
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS firmas_mock (
-            id TEXT PRIMARY KEY,
-            user_id TEXT NOT NULL,
-            documento TEXT NOT NULL,
-            estado TEXT NOT NULL DEFAULT 'solicitada',
-            solicitado_at TEXT NOT NULL
-        );
-        """)
-
-        # 12. Acciones Pendientes (Human Approval)
+        # 11. Acciones Pendientes (Human Approval)
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS acciones_pendientes (
             id TEXT PRIMARY KEY,
@@ -188,6 +178,36 @@ def init_schema():
             created_at TEXT NOT NULL,
             expira_at TEXT,
             FOREIGN KEY (conversacion_id) REFERENCES conversaciones(id) ON DELETE CASCADE
+        );
+        """)
+
+        # 12. Formularios de Capacitación Mock (Google Forms style)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS formularios_capacitacion (
+            id TEXT PRIMARY KEY,
+            titulo TEXT NOT NULL,
+            descripcion TEXT,
+            curso_id TEXT,
+            preguntas_json TEXT NOT NULL,
+            destinatarios_json TEXT NOT NULL,
+            estado TEXT NOT NULL DEFAULT 'borrador',
+            created_at TEXT NOT NULL
+        );
+        """)
+
+        # 13. Eventos y Recordatorios de Calendario Mock (Google Calendar / Outlook)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS eventos_calendario (
+            id TEXT PRIMARY KEY,
+            titulo TEXT NOT NULL,
+            fecha_inicio TEXT NOT NULL,
+            duracion_minutos INTEGER DEFAULT 60,
+            descripcion TEXT,
+            asistentes_json TEXT NOT NULL,
+            ubicacion TEXT,
+            enlace_reunion TEXT,
+            estado TEXT NOT NULL DEFAULT 'programado',
+            created_at TEXT NOT NULL
         );
         """)
 

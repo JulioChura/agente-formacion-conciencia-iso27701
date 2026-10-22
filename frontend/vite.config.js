@@ -10,6 +10,8 @@ export default defineConfig({
       '/chat': 'http://127.0.0.1:8000',
       '/dashboard': 'http://127.0.0.1:8000',
       '/admin': 'http://127.0.0.1:8000',
+      '/formularios': 'http://127.0.0.1:8000',
+      '/eventos': 'http://127.0.0.1:8000',
     }
   }
 });

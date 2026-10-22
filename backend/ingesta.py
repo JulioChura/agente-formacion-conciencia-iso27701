@@ -30,11 +30,10 @@ DOCUMENTOS_SEMILLA_NORMAS = [
         "contenido": (
             "La norma internacional ISO/IEC 27701:2025 especifica los requisitos y directrices para establecer, "
             "implementar, mantener y mejorar continuamente un Sistema de Gestión de Información de Privacidad (PIMS). "
-            "El Control A.3.17 exige que todo el personal de la organización reciba formación y concienciación apropiada "
+            "El Control A.3.17 exige que todo el personal de la organización reciba formación continua y concienciación apropiada "
             "en materia de privacidad antes de acceder a datos personales o procesar información sensible. "
-            "El Control A.3.18 establece que las obligaciones de confidencialidad y acuerdos de no divulgación (NDA) "
-            "deben reflejar los requerimientos de la organización para la protección de datos personales, ser firmados "
-            "por empleados, contratistas y colaboradores, y ser revisados con periodicidad anual o ante cambios de rol."
+            "Asimismo, conforme a las cláusulas 7.2 y 7.3, la institución debe evaluar la competencia del personal, "
+            "asegurar la toma de conciencia sobre las políticas de privacidad y documentar la eficacia de los programas de capacitación."
         )
     },
     {
@@ -55,8 +54,8 @@ DOCUMENTOS_SEMILLA_NORMAS = [
         "contenido": (
             "El D.S. 003-2013-JUS detalla las medidas de seguridad organizativas y técnicas exigibles. Todo titular de banco "
             "de datos personales debe implementar un programa continuo de capacitación y formación periódica para todo "
-            "el personal que intervenga en el tratamiento de datos. Asimismo, se debe suscribir acuerdos de confidencialidad "
-            "con todo el personal administrativo, docente y terceros proveedores con acceso a datos académicos o biométricos."
+            "el personal que intervenga en el tratamiento de datos personales (Artículo 38). La institución debe evaluar "
+            "periódicamente los conocimientos del personal sobre el deber de confidencialidad, derechos ARCO y respuesta rápida ante brechas."
         )
     },
     {
@@ -88,7 +87,7 @@ DOCUMENTOS_SEMILLA_POLITICAS = [
             "Todo servidor universitario, docente o administrativo de la UNSA tiene el deber ineludible de guardar reserva "
             "y confidencialidad sobre los datos personales y sensibles a los que tenga acceso en razón de sus funciones. "
             "Queda estrictamente prohibido compartir listas de estudiantes con calificaciones o datos de contacto a terceros "
-            "sin autorización institucional. La suscripción anual del Acuerdo de Confidencialidad es requisito obligatorio."
+            "sin autorización institucional. La participación anual en los talleres y programas de capacitación y sensibilización en privacidad es obligatoria para todo el personal."
         )
     },
     {

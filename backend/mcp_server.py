@@ -6,7 +6,6 @@ from typing import Optional, List, Dict, Any
 
 from db import get_db_connection, registrar_audit
 from mcp_externos.lms_mock import matricular as lms_matricular
-from mcp_externos.firma_mock import solicitar_firma as firma_solicitar
 from mcp_externos.correo_mock import enviar_correo as correo_enviar
 from mcp_externos.evidencias_mock import guardar_evidencia as evidencia_guardar
 
@@ -100,108 +99,12 @@ def gestionar_alta_formacion(user_id: str, formacion_id: str) -> dict:
     }
 
 # ==============================================================================
-# HERRAMIENTA 2: gestionar_acuerdo_confidencialidad
-# ==============================================================================
-@mcp.tool()
-def gestionar_acuerdo_confidencialidad(user_id: str, tipo: str = "NDA General UNSA", accion: str = "consultar") -> dict:
-    """
-    Gestiona acuerdos de confidencialidad (A.3.18).
-    accion in ['crear', 'firmar', 'consultar']. Si es 'crear' o 'firmar', orquesta con MCP Firma.
-    """
-    now = datetime.now()
-    fecha_hoy = now.strftime("%Y-%m-%d")
-
-    with get_db_connection() as conn:
-        user = conn.execute("SELECT id, nombre FROM usuarios WHERE id = ?", (user_id,)).fetchone()
-        if not user:
-            return {"status": "error", "message": f"Usuario {user_id} no existe"}
-
-        if accion == "consultar":
-            ndas = conn.execute(
-                "SELECT * FROM acuerdos_confidencialidad WHERE user_id = ? ORDER BY fecha_solicitud DESC",
-                (user_id,)
-            ).fetchall()
-            return {
-                "status": "success",
-                "user_id": user_id,
-                "usuario": user["nombre"],
-                "acuerdos": ndas
-            }
-
-        elif accion == "crear":
-            nda_id = f"nda_{uuid.uuid4().hex[:8]}"
-            fecha_vencimiento = (now + timedelta(days=365)).strftime("%Y-%m-%d")
-            doc_url = f"https://pims.unsa.edu.pe/docs/nda_{user_id}_{tipo.replace(' ', '_')}.pdf"
-
-            conn.execute(
-                """
-                INSERT INTO acuerdos_confidencialidad (
-                    id, user_id, tipo, estado, fecha_solicitud, fecha_vencimiento, documento_url
-                ) VALUES (?, ?, ?, 'pendiente', ?, ?, ?)
-                """,
-                (nda_id, user_id, tipo, fecha_hoy, fecha_vencimiento, doc_url)
-            )
-
-        elif accion == "firmar":
-            # Buscar NDA pendiente
-            nda = conn.execute(
-                "SELECT id, tipo FROM acuerdos_confidencialidad WHERE user_id = ? AND estado = 'pendiente' ORDER BY fecha_solicitud DESC LIMIT 1",
-                (user_id,)
-            ).fetchone()
-
-            if not nda:
-                # Si no había pendiente, se crea y se marca firmado
-                nda_id = f"nda_{uuid.uuid4().hex[:8]}"
-                fecha_vencimiento = (now + timedelta(days=365)).strftime("%Y-%m-%d")
-                conn.execute(
-                    """
-                    INSERT INTO acuerdos_confidencialidad (
-                        id, user_id, tipo, estado, fecha_solicitud, fecha_firma, fecha_vencimiento
-                    ) VALUES (?, ?, ?, 'firmado', ?, ?, ?)
-                    """,
-                    (nda_id, user_id, tipo, fecha_hoy, fecha_hoy, fecha_vencimiento)
-                )
-            else:
-                nda_id = nda["id"]
-                conn.execute(
-                    "UPDATE acuerdos_confidencialidad SET estado = 'firmado', fecha_firma = ? WHERE id = ?",
-                    (fecha_hoy, nda_id)
-                )
-
-        else:
-            return {"status": "error", "message": f"Acción desconocida: {accion}"}
-
-    # Orquestación fuera del bloque de transacción de BD
-    if accion == "crear":
-        firma_res = firma_solicitar(user_id=user_id, documento=doc_url)
-        registrar_audit(user_id, "gestionar_acuerdo_confidencialidad_crear", {"nda_id": nda_id, "tipo": tipo})
-        return {
-            "status": "success",
-            "nda_id": nda_id,
-            "tipo": tipo,
-            "estado": "pendiente",
-            "fecha_vencimiento": fecha_vencimiento,
-            "firma_integracion": firma_res
-        }
-    elif accion == "firmar":
-        firma_res = firma_solicitar(user_id=user_id, documento=f"Acuerdo_{tipo}_FIRMADO")
-        registrar_audit(user_id, "gestionar_acuerdo_confidencialidad_firmar", {"nda_id": nda_id})
-        return {
-            "status": "success",
-            "nda_id": nda_id,
-            "mensaje": f"Acuerdo '{tipo}' firmado exitosamente para {user['nombre']}",
-            "estado": "firmado",
-            "fecha_firma": fecha_hoy,
-            "firma_integracion": firma_res
-        }
-
-# ==============================================================================
-# HERRAMIENTA 3: consultar_estado_formacion
+# HERRAMIENTA 2: consultar_estado_formacion
 # ==============================================================================
 @mcp.tool()
 def consultar_estado_formacion(user_id: str) -> dict:
     """
-    Retorna lista de formaciones asignadas y su estado, más el estado de los NDAs del usuario.
+    Retorna lista de formaciones asignadas, su estado y avance en concientización ISO 27701 (A.3.17).
     """
     with get_db_connection() as conn:
         user = conn.execute("SELECT id, nombre, rol, facultad, email FROM usuarios WHERE id = ?", (user_id,)).fetchone()
@@ -216,16 +119,6 @@ def consultar_estado_formacion(user_id: str) -> dict:
             JOIN formaciones f ON fu.formacion_id = f.id
             WHERE fu.user_id = ?
             ORDER BY fu.fecha_vencimiento ASC
-            """,
-            (user_id,)
-        ).fetchall()
-
-        ndas = conn.execute(
-            """
-            SELECT id, tipo, estado, fecha_solicitud, fecha_firma, fecha_vencimiento
-            FROM acuerdos_confidencialidad
-            WHERE user_id = ?
-            ORDER BY fecha_solicitud DESC
             """,
             (user_id,)
         ).fetchall()
@@ -252,18 +145,17 @@ def consultar_estado_formacion(user_id: str) -> dict:
             "vencidas": len(vencidos),
             "porcentaje_cumplimiento": porcentaje_cumplimiento
         },
-        "formaciones": cursos,
-        "acuerdos_confidencialidad": ndas
+        "formaciones": cursos
     }
 
 # ==============================================================================
-# HERRAMIENTA 4: generar_reporte_conciencia
+# HERRAMIENTA 3: generar_reporte_conciencia
 # ==============================================================================
 @mcp.tool()
 def generar_reporte_conciencia(facultad: Optional[str] = None) -> dict:
     """
-    Genera reporte agregado de cumplimiento de formación y acuerdos de confidencialidad
-    para una facultad específica o a nivel global UNSA.
+    Genera reporte agregado de cumplimiento de formación y concienciación en privacidad
+    (Control ISO 27701 A.3.17 y Ley 29733) para una facultad específica o a nivel global UNSA.
     """
     with get_db_connection() as conn:
         if facultad and facultad.lower() not in ("todas", "global", "unsa"):
@@ -293,14 +185,7 @@ def generar_reporte_conciencia(facultad: Optional[str] = None) -> dict:
             user_ids
         ).fetchall()
 
-        # Métricas NDAs
-        ndas = conn.execute(
-            f"SELECT estado, count(*) as count FROM acuerdos_confidencialidad WHERE user_id IN ({placeholders}) GROUP BY estado",
-            user_ids
-        ).fetchall()
-
     resumen_formacion = {r["estado"]: r["count"] for r in cursos_asignados}
-    resumen_ndas = {r["estado"]: r["count"] for r in ndas}
 
     total_f = sum(resumen_formacion.values())
     completadas = resumen_formacion.get("completado", 0)
@@ -317,16 +202,208 @@ def generar_reporte_conciencia(facultad: Optional[str] = None) -> dict:
             "pendientes": resumen_formacion.get("pendiente", 0) + resumen_formacion.get("en_curso", 0),
             "vencidas": resumen_formacion.get("vencido", 0)
         },
-        "acuerdos_confidencialidad": {
-            "firmados": resumen_ndas.get("firmado", 0),
-            "pendientes": resumen_ndas.get("pendiente", 0),
-            "vencidos": resumen_ndas.get("vencido", 0)
-        },
         "timestamp": datetime.now().isoformat()
     }
 
 # ==============================================================================
-# HERRAMIENTA 5: listar_usuarios
+# HERRAMIENTA 4: evaluar_matriz_brechas
+# ==============================================================================
+@mcp.tool()
+def evaluar_matriz_brechas(rol: Optional[str] = None) -> dict:
+    """
+    Evalúa la Matriz de Brechas de Competencia por Rol (Skill Gap Analysis)
+    conforme a ISO/IEC 27701:2025 Cláusula 7.2 (Competencia), Cláusula 7.3 (Concienciación),
+    Control A.3.17 y Ley N° 29733 (Art. 19 / D.S. 003-2013-JUS Art. 38).
+    Retorna KPIs consolidados, gaps por estamento universitario y personal con cursos pendientes/vencidos.
+    """
+    from brechas import calcular_matriz_brechas
+    return calcular_matriz_brechas(rol_filtro=rol)
+
+# ==============================================================================
+# HERRAMIENTA 5: evaluar_mapa_calor
+# ==============================================================================
+@mcp.tool()
+def evaluar_mapa_calor(facultad: Optional[str] = None) -> dict:
+    """
+    Evalúa el Mapa de Calor (Heatmap) de Vulnerabilidad y Sensibilización sobre Riesgos PII
+    conforme a ISO/IEC 27701:2025 Control A.3.17.2, Control A.3.11 y Ley N° 29733.
+    Retorna métricas térmicas en 6 ejes de riesgo (phishing, fuga en investigación, ARCO, retención, consentimiento y brechas en 24h)
+    y matriz bidimensional por facultad.
+    """
+    from heatmap import calcular_mapa_calor
+    return calcular_mapa_calor(facultad_filtro=facultad)
+
+# ==============================================================================
+# HERRAMIENTA 6: evaluar_radar_cobertura
+# ==============================================================================
+@mcp.tool()
+def evaluar_radar_cobertura(estamento: Optional[str] = None, facultad: Optional[str] = None) -> dict:
+    """
+    Evalúa la cobertura de capacitación por estamento universitario (Control A.3.17.3, ISO 27701:2025 Cláusula 7.2).
+    Genera el polígono multiaxial del radar, comparativa por facultad y métricas de eficacia formativa.
+    """
+    from radar import calcular_radar_cobertura
+    return calcular_radar_cobertura(estamento_filtro=estamento, facultad_filtro=facultad)
+
+# ==============================================================================
+# HERRAMIENTA 7: crear_formulario_capacitacion
+# ==============================================================================
+@mcp.tool()
+def crear_formulario_capacitacion(
+    titulo: str,
+    descripcion: str,
+    curso_id: Optional[str] = None,
+    preguntas: Optional[List[Dict[str, Any]]] = None,
+    destinatarios: Optional[List[str]] = None,
+    solicitante_id: str = "admin"
+) -> dict:
+    """
+    Crea un formulario de evaluación o diagnóstico formativo (estilo Google Forms / Microsoft Forms)
+    para medir el nivel de conciencia y cumplimiento de la Ley 29733 e ISO/IEC 27701.
+    Almacena el formulario en BD con enlace de acceso y lista de destinatarios institucionales.
+    """
+    form_id = f"gform_{uuid.uuid4().hex[:8]}"
+    now = datetime.now().isoformat()
+
+    preguntas_default = [
+        {
+            "id": "p1",
+            "tipo": "opcion_multiple",
+            "pregunta": "¿Cuál es el plazo máximo según el D.S. 016-2024-JUS para notificar una brecha de seguridad a la Autoridad Nacional de Protección de Datos Personales?",
+            "opciones": ["24 horas", "48 horas", "72 horas", "5 días hábiles"],
+            "respuesta_correcta": "24 horas",
+            "control_iso": "A.3.11"
+        },
+        {
+            "id": "p2",
+            "tipo": "opcion_multiple",
+            "pregunta": "Bajo la norma ISO/IEC 27701:2025 y la Ley N° 29733, ¿qué derechos comprende la sigla ARCO?",
+            "opciones": [
+                "Acceso, Rectificación, Cancelación y Oposición",
+                "Autorización, Registro, Control y Operación",
+                "Almacenamiento, Respaldo, Cifrado y Organización"
+            ],
+            "respuesta_correcta": "Acceso, Rectificación, Cancelación y Oposición",
+            "control_iso": "A.3.17"
+        },
+        {
+            "id": "p3",
+            "tipo": "escala",
+            "pregunta": "¿Qué tan preparado se considera para detectar ataques de phishing y correos fraudulentos dirigidos a su cuenta institucional @unsa.edu.pe?",
+            "escala_min": 1,
+            "escala_max": 5,
+            "etiqueta_min": "Muy vulnerable",
+            "etiqueta_max": "Totalmente preparado",
+            "control_iso": "A.3.17"
+        }
+    ]
+    preguntas_finales = preguntas if preguntas and len(preguntas) > 0 else preguntas_default
+    destinatarios_finales = destinatarios or []
+
+    with get_db_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO formularios_capacitacion (
+                id, titulo, descripcion, curso_id, preguntas_json, destinatarios_json, estado, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'activo', ?)
+            """,
+            (
+                form_id,
+                titulo,
+                descripcion,
+                curso_id or "f003",
+                json.dumps(preguntas_finales, ensure_ascii=False),
+                json.dumps(destinatarios_finales, ensure_ascii=False),
+                now
+            )
+        )
+
+    enlace_form = f"https://forms.pims.unsa.edu.pe/eval/{form_id}"
+
+    registrar_audit(
+        user_id=solicitante_id,
+        accion="crear_formulario_capacitacion",
+        detalle={"form_id": form_id, "titulo": titulo, "destinatarios_count": len(destinatarios_finales)}
+    )
+
+    return {
+        "status": "success",
+        "form_id": form_id,
+        "titulo": titulo,
+        "descripcion": descripcion,
+        "curso_id": curso_id or "f003",
+        "enlace_formulario": enlace_form,
+        "total_preguntas": len(preguntas_finales),
+        "preguntas": preguntas_finales,
+        "destinatarios": destinatarios_finales,
+        "mensaje": f"Formulario '{titulo}' creado exitosamente con {len(preguntas_finales)} preguntas."
+    }
+
+# ==============================================================================
+# HERRAMIENTA 8: programar_evento_calendario
+# ==============================================================================
+@mcp.tool()
+def programar_evento_calendario(
+    titulo: str,
+    fecha_inicio: str,
+    duracion_minutos: int = 60,
+    descripcion: str = "",
+    asistentes: Optional[List[str]] = None,
+    ubicacion: str = "Google Meet UNSA (Virtual)",
+    enlace_reunion: Optional[str] = None,
+    solicitante_id: str = "admin"
+) -> dict:
+    """
+    Programa un evento o recordatorio en el calendario institucional (Google Calendar / Outlook mock)
+    con sincronización de invitaciones para talleres, seminarios o vencimiento de capacitaciones ISO 27701.
+    """
+    evento_id = f"cal_{uuid.uuid4().hex[:8]}"
+    now = datetime.now().isoformat()
+    asistentes_finales = asistentes or []
+    link = enlace_reunion or f"https://meet.google.com/unsa-{uuid.uuid4().hex[:4]}-{uuid.uuid4().hex[:3]}"
+
+    with get_db_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO eventos_calendario (
+                id, titulo, fecha_inicio, duracion_minutos, descripcion, asistentes_json, ubicacion, enlace_reunion, estado, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'programado', ?)
+            """,
+            (
+                evento_id,
+                titulo,
+                fecha_inicio,
+                duracion_minutos,
+                descripcion,
+                json.dumps(asistentes_finales, ensure_ascii=False),
+                ubicacion,
+                link,
+                now
+            )
+        )
+
+    registrar_audit(
+        user_id=solicitante_id,
+        accion="programar_evento_calendario",
+        detalle={"evento_id": evento_id, "titulo": titulo, "fecha_inicio": fecha_inicio, "asistentes": len(asistentes_finales)}
+    )
+
+    return {
+        "status": "success",
+        "evento_id": evento_id,
+        "titulo": titulo,
+        "fecha_inicio": fecha_inicio,
+        "duracion_minutos": duracion_minutos,
+        "ubicacion": ubicacion,
+        "enlace_reunion": link,
+        "total_asistentes": len(asistentes_finales),
+        "asistentes": asistentes_finales,
+        "recordatorio": "15 minutos antes por notificación push y correo",
+        "mensaje": f"Evento '{titulo}' agendado en el calendario para {fecha_inicio}."
+    }
+
+# ==============================================================================
+# HERRAMIENTA 6: listar_usuarios
 # ==============================================================================
 @mcp.tool()
 def listar_usuarios(

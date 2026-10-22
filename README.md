@@ -20,8 +20,8 @@
 | **Proyecto** | Sistema Multiagente para PIMS (Privacy Information Management System) |
 | **Institución** | Universidad Nacional de San Agustín de Arequipa (UNSA) |
 | **Agente Asignado** | **Agente #8: Formación y Conciencia** |
-| **Estándares Cubiertos** | **ISO/IEC 27701:2025** (Controles A.3.17 y A.3.18, Cláusulas 7.2, 7.3, 7.4) |
-| **Marco Legal** | **Ley N° 29733** (Protección de Datos Personales de Perú) y **D.S. 003-2013-JUS** |
+| **Estándares Cubiertos** | **ISO/IEC 27701:2025** (Control A.3.17, Cláusulas 7.2, 7.3, 7.4) |
+| **Marco Legal** | **Ley N° 29733** (Protección de Datos Personales de Perú) y **D.S. 003-2013-JUS (Art. 38)** |
 
 ---
 
@@ -45,10 +45,9 @@
 
 El presente proyecto documenta el diseño, desarrollo e implementación del **Agente #8: Formación y Conciencia**, componente nuclear de la arquitectura multiagente del **Privacy Information Management System (PIMS)** de la **Universidad Nacional de San Agustín de Arequipa (UNSA)**.
 
-El objetivo central del agente es actuar como **copiloto inteligente y supervisor automatizado del Oficial de Protección de Datos (DPO)** y de la comunidad universitaria (docentes, administrativos y jefaturas), asegurando el cumplimiento estricto de:
-* **Control ISO/IEC 27701:2025 A.3.17:** Formación continua, concienciación y evaluación de competencias en privacidad de la información.
-* **Control ISO/IEC 27701:2025 A.3.18:** Gestión, suscripción, seguimiento y renovación de Acuerdos de Confidencialidad y Secreto Profesional (NDAs).
-* **Ley N° 29733 (Perú) y D.S. 003-2013-JUS:** Garantía del principio de seguridad, consentimiento informado y deber de secreto profesional en el ámbito universitario público.
+El objetivo central del agente es actuar como **copiloto inteligente y supervisor pedagógico del Oficial de Protección de Datos (DPO)** y de la comunidad universitaria (docentes, administrativos y jefaturas), asegurando el cumplimiento estricto de:
+* **Control ISO/IEC 27701:2025 A.3.17:** Formación continua, concienciación y evaluación de competencias en privacidad de la información (Cláusulas 7.2 y 7.3).
+* **Ley N° 29733 (Perú) y D.S. 003-2013-JUS Art. 38:** Capacitación continua obligatoria en protección de datos personales y sensibilización frente a brechas de seguridad.
 
 El agente no es un simple bot conversacional; es un **agente autónomo estructurado en LangGraph** con recuperación aumentada por generación (**RAG**), herramientas expuestas vía **Model Context Protocol (FastMCP)**, persistencia transaccional y auditable en **SQLite con hashes SHA-256**, soporte para **Human-in-the-Loop (HITL)** para acciones críticas y streaming en tiempo real vía **Server-Sent Events (SSE)**.
 

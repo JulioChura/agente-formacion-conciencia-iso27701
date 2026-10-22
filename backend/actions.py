@@ -236,22 +236,76 @@ async def ejecutar_accion_preparada(action_record: Dict[str, Any], user_id: str 
             "mensaje": f"✅ Certificado generado y evidencia guardada en MCP Evidencias: {res.get('certificado_url')}."
         }
 
-    elif tipo == "firmar_nda":
-        uid = payload.get("user_id")
-        t_nda = payload.get("tipo_nda", "NDA General UNSA")
-        res = await MCPClient.call_tool("gestionar_acuerdo_confidencialidad", {
-            "user_id": uid,
-            "tipo": t_nda,
-            "accion": "firmar"
+    elif tipo == "formulario_capacitacion":
+        titulo = payload.get("titulo", "Formulario de Evaluación de Conciencia ISO 27701")
+        descripcion = payload.get("descripcion", "Cuestionario de Diagnóstico y Toma de Conciencia de Privacidad")
+        curso_id = payload.get("curso_id", "f003")
+        preguntas = payload.get("preguntas", [])
+        destinatarios = payload.get("destinatarios", [])
+        
+        res_form = await MCPClient.call_tool("crear_formulario_capacitacion", {
+            "titulo": titulo,
+            "descripcion": descripcion,
+            "curso_id": curso_id,
+            "preguntas": preguntas,
+            "destinatarios": destinatarios,
+            "solicitante_id": user_id
         })
+
+        # Despachar notificación masiva por correo si hay destinatarios
+        enviados = 0
+        if destinatarios and len(destinatarios) > 0:
+            link = res_form.get("enlace_formulario", "https://forms.pims.unsa.edu.pe")
+            cuerpo_correo = (
+                f"Estimado miembro de la comunidad UNSA,\n\n"
+                f"Se le ha convocado a responder el siguiente formulario formativo de toma de conciencia en privacidad:\n"
+                f"📌 {titulo}\n\n"
+                f"Acceda y complete el formulario en el siguiente enlace institucional:\n"
+                f"{link}\n\n"
+                f"Oficina de Protección de Datos Personales (PIMS UNSA) - ISO/IEC 27701:2025"
+            )
+            res_correo = await MCPClient.call_tool("enviar_correo_masivo", {
+                "user_ids": destinatarios,
+                "asunto": f"📋 Convocatoria: {titulo}",
+                "cuerpo": cuerpo_correo,
+                "remitente_id": user_id
+            })
+            enviados = res_correo.get("enviados", 0)
+
         return {
             "tipo": tipo,
             "status": "completado",
-            "detalles": res,
-            "mensaje": f"✅ Acuerdo de confidencialidad firmado exitosamente (ID: {res.get('nda_id')})."
+            "detalles": res_form,
+            "enviados": enviados,
+            "mensaje": f"✅ Formulario '{titulo}' creado y despachado por correo a {len(destinatarios)} destinatarios ({res_form.get('enlace_formulario')})."
         }
 
-    else:
+    elif tipo == "agendar_calendario":
+        titulo = payload.get("titulo", "Capacitación en Privacidad ISO 27701")
+        fecha_inicio = payload.get("fecha_inicio", "2026-10-26T10:00:00")
+        duracion_minutos = payload.get("duracion_minutos", 60)
+        descripcion = payload.get("descripcion", "Sesión de sensibilización obligatoria sobre protección de datos")
+        asistentes = payload.get("asistentes", [])
+        ubicacion = payload.get("ubicacion", "Google Meet UNSA (Virtual)")
+        enlace_reunion = payload.get("enlace_reunion")
+
+        res_cal = await MCPClient.call_tool("programar_evento_calendario", {
+            "titulo": titulo,
+            "fecha_inicio": fecha_inicio,
+            "duracion_minutos": duracion_minutos,
+            "descripcion": descripcion,
+            "asistentes": asistentes,
+            "ubicacion": ubicacion,
+            "enlace_reunion": enlace_reunion,
+            "solicitante_id": user_id
+        })
+
+        return {
+            "tipo": tipo,
+            "status": "completado",
+            "detalles": res_cal,
+            "mensaje": f"📅 Evento '{titulo}' agendado en el calendario para {fecha_inicio}. Enlace: {res_cal.get('enlace_reunion')} ({len(asistentes)} invitados)."
+        }
         return {
             "tipo": tipo,
             "status": "error",
