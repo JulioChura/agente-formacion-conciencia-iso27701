@@ -133,8 +133,8 @@
         <div class="brechas-kpi-grid">
           <div class="brechas-kpi-card">
             <span class="brechas-kpi-label">Roles Auditados</span>
-            <span class="brechas-kpi-value">{{ chatStore.matrizBrechas?.kpis?.total_roles_evaluados || 4 }} Estamentos</span>
-            <span class="brechas-kpi-hint">{{ chatStore.matrizBrechas?.kpis?.total_usuarios_evaluados || 16 }} usuarios evaluados</span>
+            <span class="brechas-kpi-value">{{ chatStore.matrizBrechas?.kpis?.total_roles_evaluados || 5 }} Estamentos</span>
+            <span class="brechas-kpi-hint">{{ chatStore.matrizBrechas?.kpis?.total_usuarios_evaluados || 65 }} usuarios evaluados</span>
           </div>
 
           <div class="brechas-kpi-card" :class="kpiGapClass">
@@ -148,7 +148,7 @@
           <div class="brechas-kpi-card" :class="kpiCumplimientoClass">
             <span class="brechas-kpi-label">Cumplimiento Global PIMS</span>
             <span class="brechas-kpi-value">{{ chatStore.matrizBrechas?.kpis?.cumplimiento_global_pct ?? '--' }}%</span>
-            <span class="brechas-kpi-hint">Exigencias: {{ chatStore.matrizBrechas?.kpis?.total_exigencias_formativas || 58 }} cursos-persona</span>
+            <span class="brechas-kpi-hint">Exigencias: {{ chatStore.matrizBrechas?.kpis?.total_exigencias_formativas || 228 }} cursos-persona</span>
           </div>
 
           <div class="brechas-kpi-card critical-kpi">

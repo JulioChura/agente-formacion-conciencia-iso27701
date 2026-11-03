@@ -127,7 +127,7 @@ def consultar_estado_formacion(user_id: str) -> dict:
     pendientes = [c for c in cursos if c["estado"] in ("pendiente", "en_curso")]
     vencidos = [c for c in cursos if c["estado"] == "vencido"]
 
-    porcentaje_cumplimiento = int((len(completados) / len(cursos) * 100)) if cursos else 100
+    porcentaje_cumplimiento = int((len(completados) / len(cursos) * 100)) if cursos else 0
 
     return {
         "status": "success",

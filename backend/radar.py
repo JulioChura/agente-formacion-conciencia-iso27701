@@ -231,10 +231,13 @@ def calcular_radar_cobertura(estamento_filtro: Optional[str] = None, facultad_fi
 
     estamentos_con_gente = [e for e in estamentos_metricas if e["padron_total"] > 0]
     if estamentos_con_gente:
-        estamento_lider_obj = max(estamentos_con_gente, key=lambda x: x["cobertura_pct"])
-        estamento_rezagado_obj = min(estamentos_con_gente, key=lambda x: x["cobertura_pct"])
-        estamento_lider = f"{estamento_lider_obj['nombre']} ({estamento_lider_obj['cobertura_pct']}%)"
-        estamento_rezagado = f"{estamento_rezagado_obj['nombre']} ({estamento_rezagado_obj['cobertura_pct']}%)"
+        def score_estamento(item):
+            return (item["cobertura_pct"] + item["eficacia_pct"]) / 2.0
+
+        estamento_lider_obj = max(estamentos_con_gente, key=score_estamento)
+        estamento_rezagado_obj = min(estamentos_con_gente, key=score_estamento)
+        estamento_lider = f"{estamento_lider_obj['nombre']} ({estamento_lider_obj['cobertura_pct']}% cobertura / {estamento_lider_obj['eficacia_pct']}% eficacia)"
+        estamento_rezagado = f"{estamento_rezagado_obj['nombre']} ({estamento_rezagado_obj['cobertura_pct']}% cobertura / {estamento_rezagado_obj['eficacia_pct']}% eficacia)"
     else:
         estamento_lider = "No determinado"
         estamento_rezagado = "No determinado"
@@ -305,7 +308,7 @@ def calcular_radar_cobertura(estamento_filtro: Optional[str] = None, facultad_fi
             "cobertura_global_pct": cobertura_global_pct,
             "eficacia_global_pct": eficacia_global_pct,
             "meta_institucional_pct": META_COBERTURA_INSTITUCIONAL,
-            "brecha_global_pct": max(0.0, round(META_COBERTURA_INSTITUCIONAL - cobertura_global_pct, 1)),
+            "brecha_global_pct": max(0.0, round(META_COBERTURA_INSTITUCIONAL - ((cobertura_global_pct + eficacia_global_pct) / 2.0), 1)),
             "estamento_lider": estamento_lider,
             "estamento_rezagado": estamento_rezagado,
             "total_personal_auditado": total_usuarios_institucionales,

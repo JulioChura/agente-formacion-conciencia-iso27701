@@ -9,12 +9,12 @@
     <div class="metric-card">
       <div class="metric-title">Mi Cumplimiento de Formación</div>
       <div class="metric-value-box">
-        <span class="metric-number">{{ data?.cumplimiento_pct ?? 100 }}%</span>
+        <span class="metric-number">{{ data?.cumplimiento_pct ?? 0 }}%</span>
       </div>
       <div class="progress-bar-container">
         <div
           class="progress-bar-fill"
-          :style="{ width: `${data?.cumplimiento_pct ?? 100}%` }"
+          :style="{ width: `${data?.cumplimiento_pct ?? 0}%` }"
         ></div>
       </div>
     </div>
@@ -29,11 +29,6 @@
       <div class="status-item">
         <span>Formaciones Vencidas:</span>
         <span class="badge-count badge-expired">{{ data?.formaciones_vencidas ?? 0 }}</span>
-      </div>
-
-      <div class="status-item">
-        <span>NDAs Pendientes de Firma:</span>
-        <span class="badge-count badge-pending">{{ data?.ndas_pendientes ?? 0 }}</span>
       </div>
 
       <div class="status-item">

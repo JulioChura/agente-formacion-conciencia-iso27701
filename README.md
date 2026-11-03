@@ -60,12 +60,12 @@ El agente no es un simple bot conversacional; es un **agente autónomo estructur
 | **Grafo LangGraph (9 Nodos)** | Implementado | Flujo cíclico con estados tipados (`PIMSState`), enrutamiento condicional y memoria en sesión (`MemorySaver`). |
 | **RAG Semántico (ChromaDB)** | Implementado | 2 colecciones físicas (`normas_iso` y `politicas_negocio`) con embeddings multilingües y citas normativas. |
 | **Human-in-the-Loop (HITL)** | Implementado | Doble confirmación: botón interactivo en UI (`/chat/approve`) o confirmación semántica por lenguaje natural libre (*"sí"*, *"confirmo"*, *"procede"*). |
-| **Servidor FastMCP Propio** | Implementado | 6 herramientas operativas (`gestionar_alta_formacion`, `gestionar_acuerdo_confidencialidad`, `consultar_estado_formacion`, `generar_reporte_conciencia`, `listar_usuarios`, `enviar_correo_masivo`). |
+| **Servidor FastMCP Propio** | Implementado | 11 herramientas operativas para formación, brechas, heatmap, radar, formularios, calendario, usuarios y correo. |
 | **Despacho Físico de Correos** | Implementado | Integración con **Resend API** y **SMTP Gmail**, con registro auditable y hash SHA-256 en SQLite (`correos_enviados`). |
-| **Sistemas Legados (Mock Persistente)** | Implementado | Moodle UNSA (`matriculas_lms_mock`), Firma Digital (`firmas_mock`), Evidencias PDF (`./evidencias/`) y PII (`audit_log`). |
+| **Sistemas Legados (Mock Persistente)** | Implementado | Moodle UNSA (`matriculas_lms_mock`), Evidencias PDF (`./evidencias/`) y PII (`audit_log`). |
 | **API Gateway (FastAPI)** | Implementado | Autenticación JWT HS256 (8 horas), streaming SSE token a token, endpoints de auditoría, dashboard y chat. |
 | **Frontend Web (Vue 3 + Vite)** | Implementado | SPA moderna con Pinia, Vue Router, renderizado seguro de Markdown (`marked` + `DOMPurify`), panel de estado y tarjetas de aprobación. |
-| **Base de Datos SQLite** | Implementado | 12 tablas relacionales con claves foráneas, auditoría inmutable y 17 usuarios precargados. |
+| **Base de Datos SQLite** | Implementado | 13 tablas relacionales con claves foráneas, auditoría inmutable y 69 usuarios sintéticos (65 activos). |
 | **Integración con Orquestador Global** | En Progreso | El servidor FastMCP está listo para ser consumido por el orquestador principal del PIMS multiagente. |
 
 ---
@@ -94,13 +94,13 @@ El agente se organiza en una arquitectura desacoplada de 8 capas funcionales:
 |    - OpenRouter (Nvidia Nemotron, Llama 3.3, Mistral) u Ollama Local (Llama 3.2)      |
 +---------------------------------------------------------------------------------------+
 | 5. Capa de Persistencia: SQLite (agente.db) + Base Vectorial ChromaDB                 |
-|    - 12 tablas SQLite relacionales + colecciones vectoriales normas_iso y politicas   |
+|    - 13 tablas SQLite relacionales + colecciones vectoriales normas_iso y politicas   |
 +---------------------------------------------------------------------------------------+
 | 6. Servidor MCP Propio: FastMCP Server                                                |
-|    - 6 Herramientas de dominio formativo y gobernanza expuestas por protocolo MCP      |
+|    - 11 Herramientas de dominio formativo y gobernanza expuestas por protocolo MCP     |
 +---------------------------------------------------------------------------------------+
 | 7. Clientes MCP Externos (Mock Persistente):                                         |
-|    - MCP Correo (Resend/SMTP), MCP LMS (Moodle), MCP Firma (NDAs), MCP Evidencias     |
+|    - MCP Correo (Resend/SMTP), MCP LMS (Moodle), MCP Evidencias                        |
 +---------------------------------------------------------------------------------------+
 | 8. Sistemas Legados Institucionales:                                                  |
 |    - Base de Datos de Personal UNSA, Bandejas de Correo y Repositorio de Certificados |
@@ -260,11 +260,11 @@ SMTP_FROM_EMAIL=jchuraaca@unsa.edu.pe
 ```
 
 #### 5. Inicializar la Base de Datos SQLite (Semilla de usuarios y cursos):
-Este comando crea las 12 tablas en `agente.db` e inserta los usuarios de prueba, asignaciones formativas y estados de NDAs:
+Este comando crea las 13 tablas en `agente.db` y ejecuta el seed determinista: 69 usuarios sintéticos (65 activos), 228 exigencias formativas, certificados, matrículas LMS, correos, formularios, eventos, dictámenes y auditoría:
 ```bash
 python init_db.py
 ```
-> *Salida esperada:* `Base de datos inicializada con éxito en agente.db`
+> *Salida esperada:* `[OK] Base de datos SQLite poblada exitosamente`
 
 #### 6. Ingestar e Indexar la Base de Conocimiento en ChromaDB (RAG):
 Indexa las normativas ISO 27701:2025, la Ley N° 29733, el D.S. 003-2013-JUS y las políticas de privacidad de la UNSA:
@@ -314,8 +314,11 @@ agente-unsa/
 │   ├── .env.example              # Plantilla de variables de entorno
 │   ├── requirements.txt          # Dependencias Python del backend
 │   ├── config.py                 # Carga y validación de variables de configuración
-│   ├── db.py                     # Conexión SQLite, esquema de 12 tablas y auditoría
+│   ├── db.py                     # Conexión SQLite, esquema de 13 tablas y auditoría
 │   ├── init_db.py                # Script semilla para poblar usuarios y cursos sintéticos
+│   ├── seed_data.py              # Generador determinista de la base de demostración
+│   ├── seed_catalog.py           # Catálogo de nombres, facultades, cuotas y cursos
+│   ├── seed_content.py           # Correos, conversaciones, formularios, eventos y dictámenes
 │   ├── auth.py                   # Lógica de contraseñas BCrypt y tokens JWT
 │   ├── main.py                   # API FastAPI, endpoints REST y canal SSE
 │   ├── state.py                  # Definición del estado tipado LangGraph (PIMSState)
@@ -325,7 +328,7 @@ agente-unsa/
 │   ├── rag.py                    # Búsqueda semántica en colecciones ChromaDB
 │   ├── ingesta.py                # Script de indexación y chunking de normativas
 │   ├── mcp_client.py             # Cliente despachador hacia FastMCP y MCPs externos
-│   ├── mcp_server.py             # Servidor FastMCP local (expone las 6 herramientas)
+│   ├── mcp_server.py             # Servidor FastMCP local (expone las 11 herramientas)
 │   ├── actions.py                # Preparación, registro y ejecución física de acciones
 │   ├── agente.db                 # Base de datos SQLite operativa
 │   ├── chroma_db/                # Directorio persistente de ChromaDB (vector store)
@@ -361,7 +364,7 @@ agente-unsa/
 │   ├── normas/                   # Resúmenes de ISO/IEC 27701:2025
 │   ├── normativas/               # Ley 29733 y D.S. 003-2013-JUS
 │   ├── politicas/                # Políticas de Privacidad y Seguridad UNSA
-│   ├── plantillas/               # Modelos de Acuerdos de Confidencialidad (NDAs)
+│   ├── plantillas/               # Plantillas de certificados y correos institucionales
 │   └── faq/                      # Preguntas frecuentes de la comunidad universitaria
 └── README.md                     # Documentación técnica completa
 ```
@@ -388,19 +391,24 @@ El núcleo del agente en `agente.py` implementa una máquina de estados mediante
 
 ### 7.2 Human-in-the-Loop (HITL) Formal
 
-Para dar cumplimiento a los controles **A.3.17 y A.3.18**, las acciones de escritura externa (como enviar correos masivos o matricular en cursos) **nunca se ejecutan automáticamente**. El sistema implementa un flujo dual:
+Para dar cumplimiento a los controles **A.3.17 y A.3.11**, las acciones de escritura externa (como enviar correos masivos o matricular en cursos) **nunca se ejecutan automáticamente**. El sistema implementa un flujo dual:
 1. **Vía Interfaz Gráfica:** Se emite el evento SSE `approval_required`. El frontend despliega la `TarjetaConfirmacion.vue` con la vista previa detallada (destinatarios, asunto, cuerpo) y botones interactivos **Confirmar** y **Cancelar** que invocan `POST /chat/approve`.
 2. **Vía Conversacional Libre:** Si el usuario no presiona el botón y en su lugar escribe en el chat: *"Sí"*, *"adelante"*, *"confirmo"*, *"procede"* o *"cancela"*, el evaluador semántico `check_approval_semantic()` detecta la confirmación y ejecuta la acción correspondiente.
 
 ### 7.3 Servidor FastMCP Propio (`backend/mcp_server.py`)
 
-Expone 6 herramientas listas para su integración por el orquestador global:
+Expone 11 herramientas listas para su integración por el orquestador global:
 * `gestionar_alta_formacion(user_id, formacion_id)`: Matricula al usuario en LMS Moodle.
-* `gestionar_acuerdo_confidencialidad(user_id, tipo, accion)`: Gestiona y firma NDAs institucionales.
-* `consultar_estado_formacion(user_id)`: Retorna cursos completados, pendientes, vencidos y NDAs.
+* `consultar_estado_formacion(user_id)`: Retorna cursos completados, pendientes y vencidos.
 * `generar_reporte_conciencia(facultad)`: Retorna tasas de cumplimiento y métricas consolidadas.
-* `listar_usuarios(filtros, solicitante_rol)`: Consulta usuarios aplicando control de acceso basado en roles (RBAC).
-* `enviar_correo_masivo(user_ids, asunto, cuerpo)`: Envía correos físicos o registrados a una lista de usuarios o correos directos.
+* `evaluar_matriz_brechas(rol)`: Skill Gap Analysis por estamento.
+* `evaluar_mapa_calor(facultad)`: Heatmap de vulnerabilidad y sensibilización PII.
+* `evaluar_radar_cobertura(estamento, facultad)`: Cobertura multiaxial por estamento.
+* `crear_formulario_capacitacion(...)`: Crea formularios de evaluación formativa.
+* `programar_evento_calendario(...)`: Agenda talleres y recordatorios.
+* `listar_usuarios(filtros, solicitante_rol)`: Consulta usuarios con RBAC.
+* `enviar_correo_masivo(user_ids, asunto, cuerpo)`: Envía correos registrados o reales.
+* `generar_certificado(user_id, formacion_id)`: Emite certificado y evidencia SHA-256.
 
 ---
 
@@ -409,36 +417,35 @@ Expone 6 herramientas listas para su integración por el orquestador global:
 | Control / Cláusula | Marco Legal / Estándar | Cómo lo Implementa el Agente |
 | :--- | :--- | :--- |
 | **Control A.3.17** | ISO/IEC 27701:2025 | Detección de brechas formativas, convocatorias por correo, recordatorios y métricas por facultad. |
-| **Control A.3.18** | ISO/IEC 27701:2025 | Gestión de NDAs para docentes, administrativos y personal externo con fecha de vencimiento anual. |
+| **Control A.3.11** | ISO/IEC 27701:2025 | Sensibilización y preparación ante incidentes de privacidad (curso f004 y simulacros de reporte en 24 h). |
 | **Cláusula 7.2** | ISO/IEC 27701:2025 | Verificación de competencia mediante registro inmutable de certificados y cursos aprobados. |
 | **Cláusula 7.3** | ISO/IEC 27701:2025 | RAG informativo para que cualquier miembro de la UNSA consulte sus deberes de privacidad. |
-| **Cláusula 7.4** | ISO/IEC 27701:2025 | Generación de reportes de concienciación y canales de comunicación auditados. |
+| **Cláusula 7.4** | ISO/IEC 27701:2025 | Parcial: correos masivos y reportes institucionales auditados, sin mapeo formal en código. |
 | **Principio de Seguridad** | Ley N° 29733 Art. 19 | Medidas organizativas para garantizar que solo personal capacitado trate datos personales. |
-| **Deber de Secreto** | Ley N° 29733 Art. 17 | Suscripción de acuerdos de secreto profesional documentados en `firmas_mock` y `acuerdos_confidencialidad`. |
 | **Capacitación Continua** | D.S. 003-2013-JUS Art. 38 | Programa periódico de inducción y refresco para nuevos ingresantes (< 30 días). |
 
 ---
 
 ## 9. Usuarios de Prueba Precargados
 
-La base de datos contiene los siguientes usuarios sintéticos con contraseñas hasheadas en **BCrypt**:
+La base de datos contiene **69 usuarios sintéticos** (65 activos y 4 inactivos) con contraseñas hasheadas en **BCrypt**. Las cuentas principales para la demo son:
 
 | Usuario / Login | Contraseña | Rol | Dependencia / Facultad | Escenario de Prueba |
 | :--- | :--- | :--- | :--- | :--- |
 | `admin` | `admin` | `admin` | Rectorado / Sistemas | Acceso total, envío masivo y gestión global |
 | `maria.lopez` | `maria123` | `jefe` | Ingeniería / Sistemas | Gestión de cumplimiento de su facultad |
-| `juan.perez` | `juan123` | `docente` | Ingeniería / Sistemas | Usuario antiguo con cursos y NDAs vencidos |
+| `juan.perez` | `juan123` | `docente` | Ingeniería / Sistemas | Curso f004 vencido y cursos pendientes |
 | `ana.gomez` | `ana123` | `docente` | Medicina / Clínicas | Usuario con formación al día |
-| `lucia.torres` | `lucia123` | `docente` | Derecho / Privado | Consulta de normativas legales |
-| `carlos.ruiz` | `carlos123` | `administrativo`| Administración Central | Personal con acceso a datos sensibles |
-| `elena.vargas` | `elena123` | `auditor` | Control Interno / OCI | Modo solo lectura para auditorías PIMS |
-| `nuevo1` | `nuevo1` | `docente` | Ingeniería (< 30 días) | Ingresante nuevo sin formación ni NDA |
-| `nuevo2` | `nuevo2` | `docente` | Medicina (< 30 días) | Ingresante nuevo sin formación ni NDA |
-| `nuevo3` | `nuevo3` | `administrativo`| RRHH (< 30 días) | Ingresante nuevo sin formación ni NDA |
-| `nuevo4` | `nuevo4` | `administrativo`| Biblioteca (< 30 días) | Ingresante nuevo sin formación ni NDA |
-| `nuevo5` | `nuevo5` | `docente` | Derecho (< 30 días) | Ingresante nuevo sin formación ni NDA |
-| `juliochura68` | `hash_pass` | `admin` | Ingeniería / Sistemas | Cuenta verificada para pruebas de correo |
-| `churajulio68` | `hash_pass` | `docente` | Ingeniería / Sistemas | Cuenta registrada en la base de datos |
+| `lucia.torres` | `lucia123` | `docente` | Derecho / Derecho Privado | Consulta de normativas legales |
+| `carlos.ruiz` | `carlos123` | `administrativo`| Administración Central / RRHH | Curso f004 vencido y f005 pendiente |
+| `elena.vargas` | `elena123` | `auditor` | Control Interno / Auditoría | Evidencias y lectura para auditoría PIMS |
+| `nuevo1` | `nuevo1` | `docente` | Ingeniería (< 30 días) | Ingresante sin asignaciones formativas |
+| `nuevo2` | `nuevo2` | `docente` | Medicina (< 30 días) | Ingresante sin asignaciones formativas |
+| `nuevo3` | `nuevo3` | `administrativo`| Administración Central (< 30 días) | Ingresante sin asignaciones formativas |
+| `nuevo4` | `nuevo4` | `administrativo`| Administración Central (< 30 días) | Ingresante sin asignaciones formativas |
+| `nuevo5` | `nuevo5` | `docente` | Derecho (< 30 días) | Ingresante sin asignaciones formativas |
+
+> Los usuarios generados restantes usan el identificador como login y la contraseña `demo123`. El seed es determinista y puede ejecutarse de nuevo con `python init_db.py`; esto reinicia la base de datos de demostración.
 
 ---
 
@@ -447,7 +454,7 @@ La base de datos contiene los siguientes usuarios sintéticos con contraseñas h
 ### Caso 1: Consulta Personal de Cumplimiento (Docente)
 1. Inicia sesión con `juan.perez` / `juan123`.
 2. Escribe: *"¿Qué cursos de privacidad tengo pendientes?"*
-3. **Resultado:** El agente consulta `consultar_estado_formacion`, cita el **Control A.3.17** y la **Ley 29733**, e indica que tiene el curso *Protección de Datos Personales* vencido y el NDA pendiente de firma.
+3. **Resultado:** El agente consulta `consultar_estado_formacion`, cita el **Control A.3.17** y la **Ley 29733**, e indica que tiene el curso *Cómo reportar una brecha de datos* vencido y cursos pendientes de completar.
 
 ### Caso 2: Auditoría de Nuevos Ingresos (Admin)
 1. Inicia sesión con `admin` / `admin`.
@@ -469,7 +476,7 @@ La base de datos contiene los siguientes usuarios sintéticos con contraseñas h
 
 ## 11. Trabajo Futuro
 
-* **Conexión con el Orquestador Global del PIMS:** Integrar las 6 herramientas FastMCP en la red multiagente institucional (junto con Agente de Inventario, Agente de Riesgos y Agente de Brechas).
+* **Conexión con el Orquestador Global del PIMS:** Integrar las 11 herramientas FastMCP en la red multiagente institucional (junto con Agente de Inventario, Agente de Riesgos y Agente de Brechas).
 * **Conectores Reales de Producción:** Sustituir los simuladores mock por integraciones directas con Moodle REST API de la UNSA y DocuSign / FirmaPerú.
 * **Dominio Institucional en Resend / Servidor de Correo Propio:** Registrar el dominio `@unsa.edu.pe` en Resend o habilitar credenciales de correo institucional en el archivo `.env` para envíos irrestrictos a cualquier cuenta.
 * **Despliegue Contenerizado:** Creación de `Dockerfile` y `docker-compose.yml` para despliegue automatizado en servidores del Rectorado UNSA.

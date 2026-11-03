@@ -194,6 +194,17 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
 
 ---
 
+### Tool 11: `generar_certificado`
+- **Propósito:** Emitir un certificado digital de competencia y registrar la evidencia documental con hash SHA-256.
+- **Firma:** `generar_certificado(user_id: str, formacion_id: str) -> dict`
+- **Parámetros:**
+  - `user_id` *(str, requerido)*: Identificador del usuario que completó la formación.
+  - `formacion_id` *(str, requerido)*: Código del curso aprobado (`f001`–`f005`).
+- **Retorno:** `certificado_url`, `usuario`, `curso`, `control_iso`, `evidencia`.
+- **Control ISO:** Cláusula 7.2 (información documentada de competencia) y Control A.3.17.
+
+---
+
 ### Herramientas Auxiliares de Integración Externa:
 - **`consultar_pii(query)`**: Consulta simulada de bases de datos legadas con filtrado de datos sensibles en `mcp_externos/postgres_mock.py`.
 - **`guardar_evidencia(user_id, archivo, control_iso, contenido)`**: Almacena evidencias documentales y certificados en el directorio `./evidencias/` mediante `mcp_externos/evidencias_mock.py`.

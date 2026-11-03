@@ -685,7 +685,7 @@ async def node_derive_response(state: PIMSState) -> Dict[str, Any]:
                 f"1. Sé natural, empático, inteligente y conversacional. NUNCA respondas con una plantilla robótica ni digas que vaya a secretaría para cosas que no son trámites.\n"
                 f"2. Si la pregunta es sobre la UNSA en general (por ejemplo: historia, fundación en 1828, lema, facultades o cultura agustina), responde con un dato breve, certero y respetuoso (1 o 2 frases interesantes).\n"
                 f"3. Si es sobre un trámite ajeno (matrículas de carrera profesional, pagos, comedor, etc.), indícale con cortesía a qué oficina o canal universitario acudir.\n"
-                f"4. Luego, recuerda amablemente que tu especialidad en este sistema es la gestión de capacitaciones en Privacidad de Datos (Ley N° 29733) y acuerdos de confidencialidad (ISO/IEC 27701:2025 A.3.17/A.3.18), e invítalo a consultarte sobre ello si lo necesita."
+                f"4. Luego, recuerda amablemente que tu especialidad en este sistema es la gestión de capacitaciones y concienciación en Privacidad de Datos (Ley N° 29733 e ISO/IEC 27701:2025 A.3.17/A.3.11), e invítalo a consultarte sobre ello si lo necesita."
             )
         }
     ]

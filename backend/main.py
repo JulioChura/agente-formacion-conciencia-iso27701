@@ -374,7 +374,7 @@ def obtener_estado_dashboard(user: dict = Depends(get_current_user)):
         vencidas_f = [c for c in cursos if c["estado"] == "vencido"]
         certificados = [c for c in cursos if c.get("certificado_url")]
 
-        cumplimiento_pct = int((len(completadas) / total_f * 100)) if total_f > 0 else 100
+        cumplimiento_pct = int((len(completadas) / total_f * 100)) if total_f > 0 else 0
 
         # Métricas adicionales si el usuario es Admin
         admin_metrics = {}

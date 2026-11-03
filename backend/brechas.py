@@ -164,6 +164,36 @@ REQUISITOS_ROL_ISO = {
                 "competencia": "Mecanismos técnicos de rectificación y supresión de datos en BD."
             }
         ]
+    },
+    "auditor": {
+        "nombre_rol": "Control Interno y Auditoría PIMS",
+        "descripcion": "Verificación independiente de evidencias, trazabilidad y cumplimiento normativo del PIMS.",
+        "cursos_obligatorios": [
+            {
+                "id": "f001",
+                "titulo": "Protección de Datos Personales - Ley 29733",
+                "control_iso": "A.3.17",
+                "clausula_iso": "Cláusula 7.2",
+                "norma_referencia": "Ley N° 29733 Art. 19 y D.S. 003-2013-JUS Art. 38",
+                "competencia": "Marco legal peruano aplicable a la auditoría de bancos de datos personales."
+            },
+            {
+                "id": "f002",
+                "titulo": "ISO 27701:2025 - Fundamentos de Privacidad",
+                "control_iso": "A.3.17",
+                "clausula_iso": "Cláusula 7.2",
+                "norma_referencia": "ISO/IEC 27701:2025 Cláusulas 5 a 9",
+                "competencia": "Criterios de auditoría interna y evaluación de conformidad del PIMS."
+            },
+            {
+                "id": "f004",
+                "titulo": "Cómo reportar una brecha de datos",
+                "control_iso": "A.3.11",
+                "clausula_iso": "Cláusula 7.2 / A.3.11",
+                "norma_referencia": "ISO/IEC 27701 Control A.3.11 y D.S. 016-2024-JUS",
+                "competencia": "Verificación de la preparación institucional ante incidentes de privacidad."
+            }
+        ]
     }
 }
 

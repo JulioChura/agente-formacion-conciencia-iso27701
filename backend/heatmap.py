@@ -6,8 +6,14 @@ from typing import Optional, Dict, Any, List
 
 from db import get_db_connection, registrar_audit
 from llm_service import LLMService
+from brechas import REQUISITOS_ROL_ISO
 
 logger = logging.getLogger("heatmap")
+
+ROLE_COURSES = {
+    role: {course["id"] for course in data["cursos_obligatorios"]}
+    for role, data in REQUISITOS_ROL_ISO.items()
+}
 
 # Definición de los 6 Ejes Temáticos de Riesgo PII conforme a ISO/IEC 27701:2025 (Control A.3.17 y A.3.11)
 # y Marco Normativo Peruano (Ley N° 29733, D.S. 003-2013-JUS y D.S. 016-2024-JUS)
@@ -133,7 +139,10 @@ def calcular_mapa_calor(facultad_filtro: Optional[str] = None) -> Dict[str, Any]
             if facultad_filtro and facultad_filtro.lower() not in (u["facultad"] or "").lower():
                 continue
 
+            required = ROLE_COURSES.get(u["rol"], set())
             for c_id in cursos:
+                if c_id not in required:
+                    continue
                 total_evaluados += 1
                 st = asig_map.get((u["id"], c_id))
                 if not st:
@@ -216,17 +225,22 @@ def calcular_mapa_calor(facultad_filtro: Optional[str] = None) -> Dict[str, Any]
 
         for eje_id, eje_meta in EJES_RIESGO_PII.items():
             cursos = eje_meta["cursos_asociados"]
-            fac_evaluados = n_fac_users * len(cursos)
+            pairs = [
+                (u, c_id)
+                for u in fac_users
+                for c_id in cursos
+                if c_id in ROLE_COURSES.get(u["rol"], set())
+            ]
+            fac_evaluados = len(pairs)
             fac_comp = 0
             fac_venc = 0
 
-            for u in fac_users:
-                for c_id in cursos:
-                    st = asig_map.get((u["id"], c_id))
-                    if st == "completado":
-                        fac_comp += 1
-                    elif st == "vencido":
-                        fac_venc += 1
+            for u, c_id in pairs:
+                st = asig_map.get((u["id"], c_id))
+                if st == "completado":
+                    fac_comp += 1
+                elif st == "vencido":
+                    fac_venc += 1
 
             t_cumpl = (round(fac_comp / fac_evaluados * 100, 1)) if fac_evaluados > 0 else 0.0
             vuln = min(100.0, round(100.0 - t_cumpl + (20.0 if fac_venc > 0 else 0.0), 1))

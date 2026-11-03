@@ -77,10 +77,6 @@ def init_schema():
         );
         """)
 
-        # Purgar tablas obsoletas de NDA y firmas si existen
-        cursor.execute("DROP TABLE IF EXISTS acuerdos_confidencialidad;")
-        cursor.execute("DROP TABLE IF EXISTS firmas_mock;")
-
         # 4. Evidencias
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS evidencias (
