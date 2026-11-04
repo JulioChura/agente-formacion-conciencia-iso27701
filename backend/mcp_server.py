@@ -453,6 +453,8 @@ def listar_usuarios(
         query += " AND created_at >= ?"
         params.append(fecha_corte)
 
+    query += " ORDER BY facultad, departamento, nombre"
+
     with get_db_connection() as conn:
         usuarios = conn.execute(query, params).fetchall()
 

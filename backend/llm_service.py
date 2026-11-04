@@ -198,13 +198,13 @@ class LLMService:
                     users = tool_json.get("usuarios", [])
                     total = tool_json.get("total", len(users))
                     if users:
-                        filas = "\n".join([f"| `{u.get('id')}` | **{u.get('nombre')}** | `{u.get('email')}` | {u.get('rol', '').capitalize()} | {u.get('facultad') or 'UNSA'} |" for u in users])
+                        filas = "\n".join([f"| `{u.get('id')}` | **{u.get('nombre')}** | `{u.get('email')}` | {u.get('rol', '').capitalize()} | {u.get('facultad') or 'UNSA'} | {u.get('departamento') or '-'} |" for u in users])
                         return (
                             f"### 📋 Listado de Usuarios Registrados ({total})\n\n"
                             f"En cumplimiento de los controles de gobernanza **ISO/IEC 27701:2025** y el principio de seguridad de la **Ley N° 29733**, "
                             f"se identificaron los siguientes usuarios en el sistema:\n\n"
-                            f"| ID | Nombre Completo | Correo Institucional | Rol | Dependencia |\n"
-                            f"| :--- | :--- | :--- | :--- | :--- |\n"
+                            f"| ID | Nombre Completo | Correo Institucional | Rol | Facultad | Departamento |\n"
+                            f"| :--- | :--- | :--- | :--- | :--- | :--- |\n"
                             f"{filas}\n\n"
                             f"*¿Deseas enviar una convocatoria de capacitación o verificar el estado de algún usuario en particular?*"
                         )

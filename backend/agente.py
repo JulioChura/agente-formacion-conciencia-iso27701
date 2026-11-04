@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from typing import Dict, Any, List, Optional
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, SystemMessage
 from langgraph.graph import StateGraph, END
@@ -22,6 +23,87 @@ from langgraph.checkpoint.memory import MemorySaver
 
 checkpointer = MemorySaver()
 logger.info("Checkpointer MemorySaver configurado para LangGraph.")
+
+
+def _normalizar_rol_entidad(texto, entidades):
+    texto_lower = (texto or "").lower()
+    if re.search(r"\badministrativ", texto_lower):
+        entidades["rol"] = "administrativo"
+    elif re.search(r"\bdocente|\bprofe", texto_lower):
+        entidades["rol"] = "docente"
+    elif re.search(r"\bjefe|\bjefatur", texto_lower):
+        entidades["rol"] = "jefe"
+    elif re.search(r"\bauditor", texto_lower):
+        entidades["rol"] = "auditor"
+    elif re.search(r"\badministrador|\badmins?\b", texto_lower):
+        entidades["rol"] = "admin"
+    else:
+        entidades.pop("rol", None)
+    return entidades
+
+
+def _agrupar_usuarios(usuarios):
+    grupos = {}
+    vistos = set()
+    ordenados = sorted(
+        usuarios,
+        key=lambda item: (
+            (item.get("facultad") or "Sin facultad"),
+            (item.get("departamento") or "Sin departamento"),
+            (item.get("nombre") or ""),
+        ),
+    )
+    for usuario in ordenados:
+        user_id = usuario.get("id")
+        if not user_id or user_id in vistos:
+            continue
+        vistos.add(user_id)
+        facultad = usuario.get("facultad") or "Sin facultad"
+        departamento = usuario.get("departamento") or "Sin departamento"
+        grupos.setdefault(facultad, {}).setdefault(departamento, []).append({
+            "id": user_id,
+            "nombre": usuario.get("nombre") or user_id,
+            "rol": usuario.get("rol") or "",
+            "email": usuario.get("email") or "",
+        })
+
+    return [
+        {
+            "facultad": facultad,
+            "total": sum(len(items) for items in departamentos.values()),
+            "departamentos": [
+                {
+                    "nombre": departamento,
+                    "total": len(items),
+                    "personal": items,
+                }
+                for departamento, items in departamentos.items()
+            ],
+        }
+        for facultad, departamentos in grupos.items()
+    ]
+
+
+def _render_usuarios_agrupados(tool_result):
+    agrupado = tool_result.get("agrupado_por_facultad") or []
+    if not agrupado:
+        return "No se encontraron usuarios con los filtros solicitados."
+
+    lineas = [
+        "### Personal por facultad y departamento",
+        "**Total de usuarios: " + str(tool_result.get("total", 0)) + "**",
+        "",
+    ]
+    for facultad in agrupado:
+        lineas.append("#### " + facultad["facultad"] + " (" + str(facultad["total"]) + ")")
+        for departamento in facultad["departamentos"]:
+            lineas.append("**" + departamento["nombre"] + "** (" + str(departamento["total"]) + ")")
+            for persona in departamento["personal"]:
+                lineas.append("- `" + persona["id"] + "` — " + persona["nombre"] + " (" + persona["rol"] + ")")
+            lineas.append("")
+    return "\n".join(lineas).strip()
+
+
 # ==============================================================================
 # NODOS DEL GRAFO LANGGRAPH (9 Nodos)
 # ==============================================================================
@@ -83,7 +165,7 @@ async def node_classify_intent(state: PIMSState) -> Dict[str, Any]:
         )
         parsed = json.loads(raw_res)
         intent = parsed.get("intent", "consulta_estado")
-        entidades = parsed.get("entidades", {})
+        entidades = _normalizar_rol_entidad(last_text, parsed.get("entidades", {}))
     except Exception as e:
         logger.warning(f"Error clasificando con LLM, usando fallback heurístico: {e}")
         t = last_text.lower()
@@ -93,7 +175,7 @@ async def node_classify_intent(state: PIMSState) -> Dict[str, Any]:
             intent = "agendar_calendario"
         elif any(w in t for w in ["correo", "enviar", "masiv", "inscribe", "matricular"]):
             intent = "accion_masiva"
-        elif any(w in t for w in ["usuarios", "quiénes", "quienes", "nuevos", "lista"]):
+        elif any(w in t for w in ["usuarios", "quiénes", "quienes", "nuevos", "lista", "personal", "agrupado"]):
             intent = "consulta_usuarios"
         elif any(w in t for w in ["brecha", "gap", "skill", "competencia"]):
             intent = "analisis_brechas"
@@ -180,6 +262,7 @@ async def node_tool_call(state: PIMSState) -> Dict[str, Any]:
             "solicitante_facultad": user_facultad,
             "solicitante_id": user_id
         })
+        res["agrupado_por_facultad"] = _agrupar_usuarios(res.get("usuarios", []))
         return {"tool_name": "listar_usuarios", "tool_result": res}
 
     return {"tool_result": None}
@@ -536,6 +619,9 @@ async def node_generate_response(state: PIMSState) -> Dict[str, Any]:
     if approved is False:
         texto_rechazo = "Acción cancelada. No se ha realizado ninguna modificación ni envío en el sistema."
         return {"messages": messages + [AIMessage(content=texto_rechazo)]}
+
+    if intent == "consulta_usuarios" and isinstance(tool_res, dict) and tool_res.get("agrupado_por_facultad") is not None:
+        return {"messages": messages + [AIMessage(content=_render_usuarios_agrupados(tool_res))]}
 
     # Construir prompt enriquecido con contexto
     prompt_context = f"Usuario ID: {user_id} | Rol: {user_rol}\n"
