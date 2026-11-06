@@ -9,6 +9,7 @@
         <div class="header-top-row">
           <div class="header-title-box">
             <h2>Agente de Formación y Conciencia</h2>
+            <p class="header-subtitle">Copiloto de formación, concienciación y evidencia PIMS</p>
           </div>
           <div class="header-badges">
             <span class="badge-pims">ISO 27701 (Control A.3.17)</span>
@@ -24,28 +25,28 @@
             :class="{ active: chatStore.activeTab === 'chat' }"
             @click="chatStore.setActiveTab('chat')"
           >
-            💬 Copiloto
+            Copiloto
           </button>
           <button
             class="nav-tab-btn"
             :class="{ active: chatStore.activeTab === 'brechas' }"
             @click="chatStore.setActiveTab('brechas')"
           >
-            📊 Matriz de Brechas (Skill Gap)
+            Matriz de Brechas (Skill Gap)
           </button>
           <button
             class="nav-tab-btn"
             :class="{ active: chatStore.activeTab === 'heatmap' }"
             @click="chatStore.setActiveTab('heatmap')"
           >
-            🔥 Mapa de Calor de Riesgos PII
+            Mapa de Calor de Riesgos PII
           </button>
           <button
             class="nav-tab-btn"
             :class="{ active: chatStore.activeTab === 'radar' }"
             @click="chatStore.setActiveTab('radar')"
           >
-            🕸️ Radar de Cobertura
+            Radar de Cobertura
           </button>
         </nav>
       </header>
@@ -71,7 +72,7 @@
 
           <!-- Indicador de tipeo / streaming -->
           <div v-if="chatStore.isStreaming" class="typing-indicator">
-            <span>🛡️ Agente formulando respuesta</span>
+            <span>Agente formulando respuesta</span>
             <span class="typing-dots">...</span>
           </div>
         </div>
@@ -84,7 +85,7 @@
             class="quick-action-btn"
             @click="ejecutarSugerencia(accion)"
           >
-            💡 {{ accion }}
+            {{ accion }}
           </button>
         </div>
 
@@ -117,9 +118,9 @@
       <section v-show="chatStore.activeTab === 'brechas'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div class="analytics-badges">
               <span class="analytics-badge">Control A.3.17 & Cláusula 7.2 ISO/IEC 27701:2025</span>
-              <span class="analytics-badge" style="background-color: #f1f5f9; color: #334155;">Ley N° 29733 Art. 38</span>
+              <span class="analytics-badge analytics-badge--neutral">Ley N° 29733 Art. 38</span>
             </div>
             <h3>Matriz de Brechas de Competencia por Rol (Skill Gap Analysis)</h3>
             <p class="analytics-subtitle">
@@ -153,7 +154,7 @@
 
           <div class="brechas-kpi-card critical-kpi">
             <span class="brechas-kpi-label">Gaps Críticos</span>
-            <span class="brechas-kpi-value" style="color: #dc2626;">{{ chatStore.matrizBrechas?.kpis?.brechas_criticas_conteo ?? 0 }} Roles</span>
+            <span class="brechas-kpi-value text-bad">{{ chatStore.matrizBrechas?.kpis?.brechas_criticas_conteo ?? 0 }} Roles</span>
             <span class="brechas-kpi-hint">{{ chatStore.matrizBrechas?.kpis?.total_cursos_vencidos || 0 }} cursos vencidos</span>
           </div>
         </div>
@@ -162,7 +163,7 @@
         <div class="brechas-dictamen-card">
           <div class="dictamen-header">
             <div class="dictamen-title-wrap">
-              <span class="dictamen-icon">🛡️</span>
+              <span class="dictamen-icon" aria-hidden="true"></span>
               <div>
                 <h4>Dictamen del Copiloto PIMS UNSA (Agente #8)</h4>
                 <div class="dictamen-meta">
@@ -189,15 +190,14 @@
                 @click="forzarDiagnosticoIA"
                 title="Ejecuta una nueva evaluación en vivo con el LLM y guarda evidencia documental"
               >
-                <span v-if="chatStore.iaDiagnosing" class="spin-icon">⏳</span>
-                <span v-else>✨</span>
+                <span v-if="chatStore.iaDiagnosing" class="spin-icon" aria-hidden="true"></span>
                 {{ chatStore.iaDiagnosing ? 'Generando Dictamen IA...' : 'Actualizar Diagnóstico con IA' }}
               </button>
               <button
                 class="btn-copiloto-chat"
                 @click="consultarCopilotoPor('Analiza en detalle las brechas de competencia identificadas y sugiere la estrategia de mitigación inmediata.')"
               >
-                💬 Debatir en Chat
+                Debatir en chat
               </button>
             </div>
           </div>
@@ -208,7 +208,7 @@
             </p>
 
             <div v-if="chatStore.matrizBrechas?.diagnostico_ia?.hallazgos_clave?.length" class="hallazgos-box">
-              <h5 class="hallazgos-title">🚨 Hallazgos Críticos de Cumplimiento (Cláusula 7.2)</h5>
+              <h5 class="hallazgos-title">Hallazgos críticos de cumplimiento (Cláusula 7.2)</h5>
               <ul class="hallazgos-list">
                 <li v-for="(hallazgo, hIdx) in chatStore.matrizBrechas.diagnostico_ia.hallazgos_clave" :key="hIdx">
                   {{ hallazgo }}
@@ -217,7 +217,7 @@
             </div>
 
             <div v-if="chatStore.matrizBrechas?.diagnostico_ia?.plan_cierre_brechas?.length" class="dictamen-plan-box">
-              <h5 class="plan-title">📋 Plan de Cierre de Brechas (Medidas Correctivas Cláusula 7.2)</h5>
+              <h5 class="plan-title">Plan de cierre de brechas (medidas correctivas Cláusula 7.2)</h5>
               <div class="plan-grid">
                 <div
                   v-for="(item, pIdx) in chatStore.matrizBrechas.diagnostico_ia.plan_cierre_brechas"
@@ -280,28 +280,28 @@
             <table class="brechas-table">
               <thead>
                 <tr>
-                  <th style="width: 18%;">Estamento / Rol</th>
-                  <th style="width: 14%;">Control ISO / Ley</th>
-                  <th style="width: 28%;">Competencia & Curso PIMS</th>
-                  <th style="width: 16%;">Cumplimiento Actual</th>
-                  <th style="width: 10%;">Brecha (Gap)</th>
-                  <th style="width: 8%;">Severidad</th>
-                  <th style="width: 6%;">Acción</th>
+                  <th class="col-role">Estamento / Rol</th>
+                  <th class="col-iso">Control ISO / Ley</th>
+                  <th class="col-competence">Competencia & Curso PIMS</th>
+                  <th class="col-progress">Cumplimiento Actual</th>
+                  <th class="col-gap">Brecha (Gap)</th>
+                  <th class="col-severity">Severidad</th>
+                  <th class="col-action">Acción</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="(item, idx) in competenciasFiltradas" :key="idx">
                   <td>
                     <span class="table-role-badge">{{ item.nombre_rol }}</span>
-                    <div style="font-size: 0.72rem; color: #64748b;">{{ item.total_usuarios }} usuarios</div>
+                    <div class="cell-note">{{ item.total_usuarios }} usuarios</div>
                   </td>
                   <td>
                     <span class="table-iso-tag">{{ item.control_iso }}</span>
-                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 2px;">{{ item.clausula_iso }}</div>
+                    <div class="cell-note mt-2">{{ item.clausula_iso }}</div>
                   </td>
                   <td>
                     <div class="table-course-title">
-                      <span style="font-family: var(--font-mono); color: #8b1524; font-size: 0.78rem;">[{{ item.formacion_id }}]</span>
+                      <span class="course-code">[{{ item.formacion_id }}]</span>
                       {{ item.titulo }}
                     </div>
                     <div class="table-course-desc">{{ item.competencia }}</div>
@@ -311,7 +311,7 @@
                       <div class="table-progress-bar">
                         <div
                           class="table-progress-fill"
-                          :style="{ width: item.cumplimiento_pct + '%', backgroundColor: item.cumplimiento_pct > 50 ? '#059669' : '#8b1524' }"
+                          :class="item.cumplimiento_pct > 50 ? 'fill-optimo' : 'fill-critico'" :style="{ width: item.cumplimiento_pct + '%' }"
                         ></div>
                       </div>
                       <div class="table-progress-text">
@@ -353,7 +353,7 @@
           <div class="afectados-header">
             <div>
               <h4>Personal Universitario con Brechas Formativas Detectadas</h4>
-              <p style="font-size: 0.8rem; color: #64748b; margin: 2px 0 0 0;">
+              <p class="section-note">
                 Usuarios con cursos obligatorios vencidos o pendientes según los requisitos de ISO 27701.
               </p>
             </div>
@@ -384,7 +384,7 @@
                   :class="'chip-' + c.estado"
                 >
                   <span><strong>[{{ c.curso_id }}]</strong> {{ c.curso_titulo }}</span>
-                  <span style="text-transform: uppercase; font-size: 0.68rem;">{{ c.estado }}</span>
+                  <span class="chip-state">{{ c.estado }}</span>
                 </div>
               </div>
 
@@ -392,7 +392,7 @@
                 class="btn-notificar-afectado"
                 @click="notificarUsuarioIndividual(user.user_id, user.nombre)"
               >
-                ✉️ Coordinar Notificación con Copiloto
+                Coordinar notificación con el copiloto
               </button>
             </div>
           </div>
@@ -403,9 +403,9 @@
       <section v-show="chatStore.activeTab === 'heatmap'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div class="analytics-badges">
               <span class="analytics-badge">Control A.3.17 & Control A.3.11 (ISO/IEC 27701:2025)</span>
-              <span class="analytics-badge" style="background-color: #ffedd5; color: #c2410c;">Ley N° 29733 Art. 19 (Principio de Seguridad)</span>
+              <span class="analytics-badge analytics-badge--warn">Ley N° 29733 Art. 19 (Principio de Seguridad)</span>
             </div>
             <h3>Mapa de Calor (Heatmap): Índice de Sensibilización sobre Riesgos de PII</h3>
             <p class="analytics-subtitle">
@@ -432,7 +432,7 @@
 
           <div class="heatmap-kpi-card termico-critico">
             <span class="heatmap-kpi-label">Zona Térmica Crítica</span>
-            <span class="heatmap-kpi-value" style="font-size: 1.15rem; color: #dc2626; line-height: 1.2;">
+            <span class="heatmap-kpi-value kpi-value-sm text-bad">
               {{ chatStore.heatmapData?.kpis?.zona_termica_critica || 'Evaluando...' }}
             </span>
             <span class="heatmap-kpi-hint">Mayor temperatura de susceptibilidad</span>
@@ -440,7 +440,7 @@
 
           <div class="heatmap-kpi-card termico-alerta">
             <span class="heatmap-kpi-label">Ejes en Alerta Roja</span>
-            <span class="heatmap-kpi-value" style="color: #ea580c;">
+            <span class="heatmap-kpi-value text-warn">
               {{ chatStore.heatmapData?.kpis?.ejes_en_alerta_roja ?? 0 }} de 6
             </span>
             <span class="heatmap-kpi-hint">{{ chatStore.heatmapData?.kpis?.facultades_evaluadas || 5 }} unidades académicas auditadas</span>
@@ -451,7 +451,7 @@
         <div class="brechas-dictamen-card heatmap-dictamen-card">
           <div class="dictamen-header">
             <div class="dictamen-title-wrap">
-              <span class="dictamen-icon">🔥</span>
+              <span class="dictamen-icon" aria-hidden="true"></span>
               <div>
                 <h4>Dictamen Termográfico del Copiloto PIMS UNSA (Agente #8)</h4>
                 <div class="dictamen-meta">
@@ -470,22 +470,19 @@
 
             <div class="dictamen-btn-group">
               <button
-                class="btn-ia-refresh"
-                style="background-color: #c2410c;"
+                class="btn-ia-refresh btn-ia-refresh--warn"
                 :disabled="chatStore.iaDiagnosingHeatmap"
                 @click="forzarDiagnosticoHeatmapIA"
                 title="Ejecuta una nueva evaluación termográfica con el LLM"
               >
-                <span v-if="chatStore.iaDiagnosingHeatmap" class="spin-icon">⏳</span>
-                <span v-else>🔥</span>
+                <span v-if="chatStore.iaDiagnosingHeatmap" class="spin-icon" aria-hidden="true"></span>
                 {{ chatStore.iaDiagnosingHeatmap ? 'Computando Termografía IA...' : 'Actualizar Termografía con IA' }}
               </button>
               <button
-                class="btn-copiloto-chat"
-                style="color: #c2410c; border-color: #fed7aa;"
+                class="btn-copiloto-chat btn-copiloto-chat--warn"
                 @click="consultarCopilotoPor('Analiza el mapa de calor de riesgos de PII y propone el cronograma de mitigación térmica por facultad.')"
               >
-                💬 Analizar en Chat
+                Analizar en chat
               </button>
             </div>
           </div>
@@ -495,15 +492,15 @@
               {{ chatStore.heatmapData?.diagnostico_ia?.diagnostico_termografico || 'Procesando diagnóstico térmico de susceptibilidad institucional...' }}
             </p>
 
-            <div v-if="chatStore.heatmapData?.diagnostico_ia?.foco_critico_principal" class="hallazgos-box" style="border-left: 4px solid #dc2626;">
-              <h5 class="hallazgos-title" style="color: #dc2626;">🎯 Foco Térmico Principal de Exposición</h5>
-              <p style="font-size: 0.88rem; color: #334155; margin: 0; line-height: 1.5;">
+            <div v-if="chatStore.heatmapData?.diagnostico_ia?.foco_critico_principal" class="hallazgos-box hallazgos-box--bad">
+              <h5 class="hallazgos-title text-bad">Foco térmico principal de exposición</h5>
+              <p class="dictamen-note">
                 {{ chatStore.heatmapData.diagnostico_ia.foco_critico_principal }}
               </p>
             </div>
 
             <div v-if="chatStore.heatmapData?.diagnostico_ia?.medidas_preventivas?.length" class="dictamen-plan-box">
-              <h5 class="plan-title">🛡️ Medidas Preventivas de Mitigación Térmica</h5>
+              <h5 class="plan-title">Medidas preventivas de mitigación térmica</h5>
               <div class="plan-grid">
                 <div
                   v-for="(medida, mIdx) in chatStore.heatmapData.diagnostico_ia.medidas_preventivas"
@@ -525,8 +522,8 @@
               </div>
             </div>
 
-            <div v-if="chatStore.heatmapData?.diagnostico_ia?.dictamen_anpd" style="margin-top: 10px; font-size: 0.8rem; color: #b45309; background-color: #fffbeb; padding: 10px 14px; border-radius: 6px; border: 1px solid #fde68a;">
-              <strong>⚖️ Advertencia Regulatoria ANPD:</strong> {{ chatStore.heatmapData.diagnostico_ia.dictamen_anpd }}
+            <div v-if="chatStore.heatmapData?.diagnostico_ia?.dictamen_anpd" class="dictamen-alert">
+              <strong>Advertencia regulatoria ANPD:</strong> {{ chatStore.heatmapData.diagnostico_ia.dictamen_anpd }}
             </div>
           </div>
 
@@ -539,11 +536,11 @@
 
         <!-- 3. GRILLA DE LOS 6 EJES DE RIESGO DE PRIVACIDAD -->
         <div>
-          <div style="margin-bottom: 14px;">
-            <h4 style="font-family: var(--font-heading); font-size: 1.15rem; font-weight: 700; color: #0f172a; margin: 0 0 4px 0;">
+          <div class="section-heading-block">
+            <h4 class="section-heading">
               Gradiente Térmico en los 6 Ejes Clave de Privacidad
             </h4>
-            <p style="font-size: 0.82rem; color: #64748b; margin: 0;">
+            <p class="section-note">
               Nivel de susceptibilidad calculado a partir de capacitaciones vencidas, pendientes y cobertura demostrable en cada dominio.
             </p>
           </div>
@@ -553,11 +550,11 @@
               v-for="eje in chatStore.heatmapData?.ejes || []"
               :key="eje.id"
               class="eje-card"
-              :style="{ borderTop: '4px solid ' + eje.zona_color }"
+              :class="'eje-card--' + eje.nivel_termico"
             >
               <div class="eje-top-bar">
                 <div class="eje-identity">
-                  <div class="eje-icon-box">{{ eje.icono }}</div>
+                  <div class="eje-icon-box" aria-hidden="true"></div>
                   <div class="eje-title-group">
                     <h4>{{ eje.nombre }}</h4>
                     <span>{{ eje.control_iso }} • {{ eje.norma_ref }}</span>
@@ -573,8 +570,8 @@
               <!-- Termómetro del Eje -->
               <div class="eje-meter-wrap">
                 <div class="eje-meter-labels">
-                  <span :style="{ color: eje.zona_color }">{{ eje.etiqueta_termica }}</span>
-                  <span style="color: #64748b;">Sensibilización: {{ eje.indice_sensibilizacion }}/100</span>
+                  <span :class="'text-' + (eje.nivel_termico === 'critico' ? 'bad' : eje.nivel_termico === 'alto' ? 'warn' : eje.nivel_termico === 'moderado' ? 'warn' : 'ok')">{{ eje.etiqueta_termica }}</span>
+                  <span class="muted">Sensibilización: {{ eje.indice_sensibilizacion }}/100</span>
                 </div>
                 <div class="eje-meter-bar">
                   <div
@@ -594,7 +591,7 @@
                 class="eje-action-btn"
                 @click="simularCampanaEje(eje.nombre, eje.control_iso)"
               >
-                🚀 Iniciar Campaña Preventiva
+                Iniciar campaña preventiva
               </button>
             </div>
           </div>
@@ -611,19 +608,19 @@
             <!-- Leyenda Térmica -->
             <div class="heatmap-legend">
               <div class="legend-item">
-                <span class="legend-color-box" style="background-color: #dc2626;"></span>
+                <span class="legend-color-box legend-critico"></span>
                 <span>&gt; 75° Crítico (Rojo)</span>
               </div>
               <div class="legend-item">
-                <span class="legend-color-box" style="background-color: #ea580c;"></span>
+                <span class="legend-color-box legend-alto"></span>
                 <span>50°-74° Alto (Naranja)</span>
               </div>
               <div class="legend-item">
-                <span class="legend-color-box" style="background-color: #d97706;"></span>
+                <span class="legend-color-box legend-moderado"></span>
                 <span>25°-49° Moderado (Ámbar)</span>
               </div>
               <div class="legend-item">
-                <span class="legend-color-box" style="background-color: #059669;"></span>
+                <span class="legend-color-box legend-bajo"></span>
                 <span>&lt; 25° Resiliente (Verde)</span>
               </div>
             </div>
@@ -635,7 +632,7 @@
                 <tr>
                   <th>Facultad / Unidad</th>
                   <th v-for="eje in chatStore.heatmapData?.ejes || []" :key="eje.id">
-                    {{ eje.icono }} {{ eje.nombre.split(' ')[0] }}
+                    {{ eje.nombre.split(' ')[0] }}
                   </th>
                 </tr>
               </thead>
@@ -643,19 +640,19 @@
                 <tr v-for="row in chatStore.heatmapData?.matriz_bidimensional || []" :key="row.facultad">
                   <td>
                     {{ row.facultad }}
-                    <div style="font-size: 0.7rem; color: #64748b; font-weight: normal;">{{ row.usuarios }} usuarios</div>
+                    <div class="cell-note">{{ row.usuarios }} usuarios</div>
                   </td>
                   <td
                     v-for="eje in chatStore.heatmapData?.ejes || []"
                     :key="eje.id"
                     class="thermal-cell"
-                    :style="{ backgroundColor: row.scores[eje.id]?.color || '#dc2626' }"
+                    :style="{ backgroundColor: row.scores[eje.id]?.color || '#dc2626', color: contrastText(row.scores[eje.id]?.color || '#dc2626') }"
                     @click="consultarCopilotoPor('Analiza el riesgo térmico de ' + eje.nombre + ' en la facultad de ' + row.facultad + ' y prepara un plan de nivelación.')"
                     :title="'Click para analizar con el copiloto: ' + eje.nombre + ' en ' + row.facultad"
                   >
                     {{ row.scores[eje.id]?.vulnerabilidad ?? 95 }}°
                     <span class="thermal-cell-sub">
-                      {{ row.scores[eje.id]?.vencidos ? '🚨 ' + row.scores[eje.id].vencidos + ' vencido' : row.scores[eje.id]?.nivel }}
+                      {{ row.scores[eje.id]?.vencidos ? row.scores[eje.id].vencidos + ' vencido' : row.scores[eje.id]?.nivel }}
                     </span>
                   </td>
                 </tr>
@@ -669,10 +666,10 @@
       <section v-show="chatStore.activeTab === 'radar'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div class="analytics-badges">
               <span class="analytics-badge">Control A.3.17 & Cláusula 7.2 ISO/IEC 27701:2025</span>
-              <span class="analytics-badge" style="background-color: #ede9fe; color: #6d28d9;">Cláusula 7.2 (Competencia y Eficacia)</span>
-              <span class="analytics-badge" style="background-color: #ffedd5; color: #c2410c;">Ley N° 29733 Art. 19</span>
+              <span class="analytics-badge analytics-badge--sim">Cláusula 7.2 (Competencia y Eficacia)</span>
+              <span class="analytics-badge analytics-badge--warn">Ley N° 29733 Art. 19</span>
             </div>
             <h3>Gráfico de Radar: Cobertura Multiaxial de Capacitación por Estamento Universitario</h3>
             <p class="analytics-subtitle">
@@ -699,7 +696,7 @@
 
           <div class="heatmap-kpi-card termico-optimo">
             <span class="heatmap-kpi-label">Estamento Líder de Cumplimiento</span>
-            <span class="heatmap-kpi-value" style="font-size: 1.15rem; color: #059669; line-height: 1.2;">
+            <span class="heatmap-kpi-value kpi-value-sm text-ok">
               {{ chatStore.radarData?.kpis?.estamento_lider || 'Evaluando...' }}
             </span>
             <span class="heatmap-kpi-hint">Mayor índice de cobertura y aprobación</span>
@@ -707,7 +704,7 @@
 
           <div class="heatmap-kpi-card termico-critico">
             <span class="heatmap-kpi-label">Estamento Rezagado / Brecha Crítica</span>
-            <span class="heatmap-kpi-value" style="font-size: 1.15rem; color: #dc2626; line-height: 1.2;">
+            <span class="heatmap-kpi-value kpi-value-sm text-bad">
               {{ chatStore.radarData?.kpis?.estamento_rezagado || 'Evaluando...' }}
             </span>
             <span class="heatmap-kpi-hint">Mayor vulnerabilidad operativa por falta de inducción</span>
@@ -718,7 +715,7 @@
         <div class="brechas-dictamen-card radar-dictamen-card">
           <div class="dictamen-header">
             <div class="dictamen-title-wrap">
-              <span class="dictamen-icon">🕸️</span>
+              <span class="dictamen-icon" aria-hidden="true"></span>
               <div>
                 <h4>Dictamen de Cobertura Multiaxial del Copiloto PIMS UNSA (Agente #8)</h4>
                 <div class="dictamen-meta">
@@ -737,22 +734,19 @@
 
             <div class="dictamen-btn-group">
               <button
-                class="btn-ia-refresh"
-                style="background-color: #6d28d9;"
+                class="btn-ia-refresh btn-ia-refresh--sim"
                 :disabled="chatStore.iaDiagnosingRadar"
                 @click="forzarDiagnosticoRadarIA"
                 title="Ejecuta una nueva evaluación multiaxial con el LLM"
               >
-                <span v-if="chatStore.iaDiagnosingRadar" class="spin-icon">⏳</span>
-                <span v-else>🕸️</span>
+                <span v-if="chatStore.iaDiagnosingRadar" class="spin-icon" aria-hidden="true"></span>
                 {{ chatStore.iaDiagnosingRadar ? 'Computando Radar IA...' : 'Actualizar Radar con IA' }}
               </button>
               <button
-                class="btn-copiloto-chat"
-                style="color: #6d28d9; border-color: #ddd6fe;"
+                class="btn-copiloto-chat btn-copiloto-chat--sim"
                 @click="consultarCopilotoPor('Analiza el gráfico de radar de cobertura y propone una estrategia para nivelar los estamentos rezagados.')"
               >
-                💬 Analizar en Chat
+                Analizar en chat
               </button>
             </div>
           </div>
@@ -762,16 +756,16 @@
               {{ chatStore.radarData?.diagnostico_ia?.diagnostico_cobertura || 'Procesando diagnóstico multiaxial de cobertura estamental con IA...' }}
             </p>
 
-            <div v-if="chatStore.radarData?.diagnostico_ia?.estamento_critico_prioritario" class="hallazgos-box" style="border-left: 4px solid #dc2626;">
-              <h5 class="hallazgos-title" style="color: #dc2626;">🎯 Estamento Crítico Prioritario para Intervención</h5>
-              <p style="font-size: 0.88rem; color: #334155; margin: 0; line-height: 1.5;">
+            <div v-if="chatStore.radarData?.diagnostico_ia?.estamento_critico_prioritario" class="hallazgos-box hallazgos-box--bad">
+              <h5 class="hallazgos-title text-bad">Estamento crítico prioritario para intervención</h5>
+              <p class="dictamen-note">
                 {{ chatStore.radarData.diagnostico_ia.estamento_critico_prioritario }}
               </p>
             </div>
 
             <!-- Plan de nivelación estamental -->
             <div v-if="chatStore.radarData?.diagnostico_ia?.plan_nivelacion_estamental?.length" class="dictamen-plan-box">
-              <h5 class="plan-title">📋 Plan de Nivelación Estamental Recomendado</h5>
+              <h5 class="plan-title">Plan de nivelación estamental recomendado</h5>
               <div class="plan-grid">
                 <div
                   v-for="(plan, pIdx) in chatStore.radarData.diagnostico_ia.plan_nivelacion_estamental"
@@ -787,24 +781,22 @@
                   <div class="plan-action-text">{{ plan.accion }}</div>
                   <div class="plan-meta-row">
                     <span class="plan-meta-pill">⏱️ Plazo: {{ plan.plazo_dias }} días</span>
-                    <span class="plan-meta-pill" style="background-color: #f3e8ff; color: #7e22ce;">
-                      📡 Canal: {{ plan.canal || 'LMS UNSA' }}
+                    <span class="plan-meta-pill plan-meta-pill--sim">
+                      Canal: {{ plan.canal || 'LMS UNSA' }}
                     </span>
                   </div>
-                  <div style="margin-top: 8px; display: flex; gap: 6px;">
+                  <div class="plan-actions">
                     <button
                       class="cell-action-btn"
-                      style="font-size: 0.72rem; padding: 4px 8px;"
                       @click="consultarCopilotoPor(`Prepara una campaña inmediata para el estamento de ${plan.estamento}: ${plan.accion}`)"
                     >
-                      🚀 Ejecutar Plan
+                      Ejecutar plan
                     </button>
                     <button
-                      class="cell-action-btn"
-                      style="font-size: 0.72rem; padding: 4px 8px; background-color: #673ab7; color: #fff;"
+                      class="cell-action-btn cell-action-btn--sim"
                       @click="abrirGoogleFormParaEstamento(plan.estamento)"
                     >
-                      📝 Google Form
+                      Google Form
                     </button>
                   </div>
                 </div>
@@ -812,9 +804,9 @@
             </div>
 
             <!-- Conclusiones de auditoría -->
-            <div v-if="chatStore.radarData?.diagnostico_ia?.conclusiones_auditoria?.length" class="hallazgos-box" style="margin-top: 14px; border-left: 4px solid #6d28d9;">
-              <h5 class="hallazgos-title" style="color: #6d28d9;">⚖️ Conclusiones de Auditoría Normativa PIMS</h5>
-              <ul style="margin: 6px 0 0 16px; padding: 0; font-size: 0.86rem; color: #475569; line-height: 1.5;">
+            <div v-if="chatStore.radarData?.diagnostico_ia?.conclusiones_auditoria?.length" class="hallazgos-box hallazgos-box--sim mt-14">
+              <h5 class="hallazgos-title text-brand">Conclusiones de auditoría normativa PIMS</h5>
+              <ul class="hallazgos-list">
                 <li v-for="(c, cIdx) in chatStore.radarData.diagnostico_ia.conclusiones_auditoria" :key="cIdx">
                   {{ c }}
                 </li>
@@ -834,13 +826,6 @@
 
             <div class="radar-svg-wrapper">
               <svg viewBox="0 0 300 300" class="radar-svg" aria-label="Gráfico de Radar de Cobertura">
-                <defs>
-                  <linearGradient id="radarAreaGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.55" />
-                    <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.30" />
-                  </linearGradient>
-                </defs>
-
                 <!-- Círculos concéntricos de referencia (20%, 40%, 60%, 80%, 100%) -->
                 <circle
                   v-for="anillo in [22, 44, 66, 88, 110]"
@@ -881,7 +866,6 @@
                   v-if="puntosPoligonoReal"
                   :points="puntosPoligonoReal"
                   class="radar-real-polygon"
-                  fill="url(#radarAreaGradient)"
                 />
 
                 <!-- Vértices interactivos reales con tooltip hover -->
@@ -899,16 +883,16 @@
                     :x="vert.x_label"
                     :y="vert.y_label"
                     class="radar-vertex-label"
-                    :text-anchor="vert.x_label > 155 ? 'start' : vert.x_label < 145 ? 'end' : 'middle'"
+                    :text-anchor="vert.x_label > 155 ? 'end' : vert.x_label < 145 ? 'start' : 'middle'"
                   >
-                    {{ vert.icono }} {{ vert.estamento.split(' ')[0] }} ({{ vert.valor }}%)
+                    {{ vert.estamento.split(' ')[0] }} ({{ vert.valor }}%)
                   </text>
                 </g>
               </svg>
 
               <!-- Tooltip flotante de vértice activo -->
               <div v-if="hoveredVertex" class="radar-tooltip">
-                <div class="tooltip-title">{{ hoveredVertex.icono }} {{ hoveredVertex.estamento }}</div>
+                <div class="tooltip-title">{{ hoveredVertex.estamento }}</div>
                 <div class="tooltip-row">
                   <span>Cobertura Real:</span>
                   <strong>{{ hoveredVertex.valor }}%</strong>
@@ -919,7 +903,7 @@
                 </div>
                 <div class="tooltip-row">
                   <span>Brecha:</span>
-                  <span style="color: #dc2626;">{{ Math.max(0, hoveredVertex.meta - hoveredVertex.valor).toFixed(1) }}%</span>
+                  <span class="text-bad">{{ Math.max(0, hoveredVertex.meta - hoveredVertex.valor).toFixed(1) }}%</span>
                 </div>
               </div>
             </div>
@@ -969,7 +953,7 @@
                     class="btn-fac-action"
                     @click="consultarCopilotoPor(`Prepara una convocatoria formativa urgente para la Facultad de ${fac.facultad}`)"
                   >
-                    Convocatoria ✉️
+                    Convocatoria
                   </button>
                 </div>
               </div>
@@ -978,7 +962,7 @@
         </div>
 
         <!-- 4. TABLA DESGLOSADA POR ESTAMENTO UNIVERSITARIO -->
-        <div class="brechas-table-card" style="margin-top: 24px;">
+        <div class="brechas-table-card mt-24">
           <div class="brechas-table-header">
             <div>
               <h4>Padrón y Métricas Multiaxiales por Estamento Universitario</h4>
@@ -992,15 +976,15 @@
             <table class="brechas-table">
               <thead>
                 <tr>
-                  <th>Estamento</th>
-                  <th style="text-align: center;">Padrón</th>
-                  <th style="text-align: center;">Inscritos</th>
-                  <th style="text-align: center;">Aprobados</th>
-                  <th style="text-align: center;">% Cobertura</th>
-                  <th style="text-align: center;">% Eficacia</th>
-                  <th style="text-align: center;">Brecha vs Meta</th>
-                  <th>Estado Radar</th>
-                  <th>Acciones Preventivas</th>
+                  <th class="col-estamento">Estamento</th>
+                  <th class="text-center col-padron">Padrón</th>
+                  <th class="text-center col-inscritos">Inscritos</th>
+                  <th class="text-center col-aprobados">Aprobados</th>
+                  <th class="text-center col-cobertura">% Cobertura</th>
+                  <th class="text-center col-eficacia">% Eficacia</th>
+                  <th class="text-center col-brecha">Brecha vs Meta</th>
+                  <th class="col-estado">Estado Radar</th>
+                  <th class="col-acciones">Acciones Preventivas</th>
                 </tr>
               </thead>
               <tbody>
@@ -1009,35 +993,34 @@
                   :key="eIdx"
                 >
                   <td>
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                      <span style="font-size: 1.3rem;">{{ em.icono }}</span>
+                    <div class="cell-identity">
                       <div>
                         <strong>{{ em.nombre }}</strong>
-                        <div style="font-size: 0.76rem; color: #64748b;">
+                        <div class="cell-note">
                           {{ em.descripcion }}
                         </div>
                       </div>
                     </div>
                   </td>
-                  <td style="text-align: center; font-weight: 600;">
+                  <td class="text-center fw-600">
                     {{ em.padron_total }}
                   </td>
-                  <td style="text-align: center;">
+                  <td class="text-center">
                     {{ em.inscritos }}
                   </td>
-                  <td style="text-align: center; color: #059669; font-weight: 600;">
+                  <td class="text-center text-ok fw-600">
                     {{ em.completados }}
                   </td>
-                  <td style="text-align: center;">
+                  <td class="text-center">
                     <span class="severity-pill" :class="'severity-' + em.severidad">
                       {{ em.cobertura_pct }}%
                     </span>
                   </td>
-                  <td style="text-align: center; font-weight: 600;">
+                  <td class="text-center fw-600">
                     {{ em.eficacia_pct }}%
                   </td>
-                  <td style="text-align: center; color: #dc2626; font-weight: 600;">
-                    -{{ em.gap_pct }}%
+                  <td class="text-center fw-600" :class="em.gap_pct > 0 ? 'text-bad' : 'text-ok'">
+                    {{ em.gap_pct > 0 ? '-' + em.gap_pct + '%' : '0%' }}
                   </td>
                   <td>
                     <span class="temp-badge" :class="'temp-badge-' + (em.severidad === 'optimo' ? 'bajo' : em.severidad === 'moderado' ? 'moderado' : 'critico')">
@@ -1045,26 +1028,24 @@
                     </span>
                   </td>
                   <td>
-                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                    <div class="d-flex gap-6 flex-wrap">
                       <button
                         class="cell-action-btn"
                         @click="consultarCopilotoPor(`Prepara un plan de nivelación para el estamento de ${em.nombre} con ${em.sin_asignar} usuarios sin asignar.`)"
                       >
-                        Nivelar 🚀
+                        Nivelar
                       </button>
                       <button
-                        class="cell-action-btn"
-                        style="background-color: #673ab7; color: white;"
+                        class="cell-action-btn cell-action-btn--sim"
                         @click="abrirGoogleFormParaEstamento(em.nombre)"
                       >
-                        Google Form 📝
+                        Google Form
                       </button>
                       <button
-                        class="cell-action-btn"
-                        style="background-color: #0284c7; color: white;"
+                        class="cell-action-btn cell-action-btn--info"
                         @click="agendarCalendarioParaEstamento(em.nombre)"
                       >
-                        Calendario 📅
+                        Calendario
                       </button>
                     </div>
                   </td>
@@ -1187,6 +1168,18 @@ function formatFecha(isoStr) {
   } catch {
     return isoStr;
   }
+}
+
+function contrastText(hex) {
+  if (!hex) return '#fff';
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#fff';
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const linear = (value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return luminance > 0.2 ? '#0b0e16' : '#fff';
 }
 
 async function forzarDiagnosticoIA() {
@@ -1325,6 +1318,13 @@ watch(
 
 watch(
   () => chatStore.streamingText,
+  () => {
+    nextTick(scrollToBottom);
+  }
+);
+
+watch(
+  () => chatStore.pendingApproval,
   () => {
     nextTick(scrollToBottom);
   }

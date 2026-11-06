@@ -1,14 +1,14 @@
 <template>
   <div class="gform-modal-overlay" v-if="chatStore.showGoogleFormModal" @click.self="cerrar">
     <div class="gform-modal-card">
-      <!-- Barra superior icónica Google Forms Morado -->
+      <!-- Barra superior -->
       <div class="gform-top-accent"></div>
 
       <!-- Cabecera del Modal -->
       <div class="gform-header-bar">
         <div class="gform-brand-row">
           <div class="gform-logo-box">
-            <span class="gform-icon">📝</span>
+            <span class="gform-icon" aria-hidden="true">F</span>
             <span class="gform-brand-text">Google Forms <span class="gform-sub-brand">· PIMS UNSA Formación</span></span>
           </div>
           <span class="gform-live-badge">Modo Previsualización Interactiva</span>
@@ -27,9 +27,9 @@
           </p>
 
           <div class="gform-meta-tags">
-            <span class="gform-tag tag-purple">🏛️ Padrón Oficial UNSA</span>
-            <span class="gform-tag tag-blue">🛡️ ISO/IEC 27701 (Control A.3.17)</span>
-            <span class="gform-tag tag-green">⚖️ Ley N° 29733</span>
+            <span class="gform-tag tag-purple">Padrón oficial UNSA</span>
+            <span class="gform-tag tag-blue">ISO/IEC 27701 (Control A.3.17)</span>
+            <span class="gform-tag tag-green">Ley N° 29733</span>
           </div>
 
           <div class="gform-destinatarios-box" v-if="formInfo.destinatarios?.length">
@@ -40,7 +40,7 @@
                 :key="idx"
                 class="gform-user-chip"
               >
-                👤 {{ dest }}
+                {{ dest }}
               </span>
               <span v-if="formInfo.destinatarios.length > 8" class="gform-user-chip-more">
                 +{{ formInfo.destinatarios.length - 8 }} más
@@ -119,7 +119,7 @@
       <footer class="gform-footer">
         <div class="gform-footer-left">
           <span class="gform-footer-hint">
-            💡 Al enviar, el sistema notificará por correo institucional a todos los destinatarios con el enlace oficial.
+            Al enviar, el sistema notificará por correo institucional a todos los destinatarios con el enlace oficial.
           </span>
         </div>
         <div class="gform-footer-btns">
@@ -131,8 +131,8 @@
             @click="enviarAprobacion"
             :disabled="enviando"
           >
-            <span v-if="enviando">⏳ Despachando...</span>
-            <span v-else>🚀 Enviar Formulario a Destinatarios</span>
+            <span v-if="enviando">Despachando...</span>
+            <span v-else>Enviar formulario a destinatarios</span>
           </button>
         </div>
       </footer>

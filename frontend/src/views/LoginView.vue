@@ -7,7 +7,7 @@
         <p>Control A.3.17 • Ley 29733 (Perú)</p>
       </div>
 
-      <div v-if="errorMessage" class="error-msg">
+      <div v-if="errorMessage" class="error-msg" role="alert">
         {{ errorMessage }}
       </div>
 

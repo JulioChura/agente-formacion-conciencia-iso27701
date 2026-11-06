@@ -1,7 +1,7 @@
 <template>
   <div class="message-wrapper" :class="message.rol">
-    <div class="avatar" :class="message.rol === 'user' ? 'user-avatar' : 'agent-avatar'">
-      {{ message.rol === 'user' ? 'U' : '🛡️' }}
+    <div class="avatar" :class="message.rol === 'user' ? 'user-avatar' : 'agent-avatar'" aria-hidden="true">
+      {{ message.rol === 'user' ? 'U' : 'A' }}
     </div>
     <div class="message-bubble">
       <div v-if="message.rol === 'user'" class="user-text">
