@@ -29,6 +29,13 @@ def get_db_connection() -> Generator[sqlite3.Connection, None, None]:
     finally:
         conn.close()
 
+def _ensure_column(cursor: sqlite3.Cursor, table: str, column: str, definition: str):
+    """Agrega una columna de forma idempotente si la tabla existente aún no la tiene."""
+    cols = {row["name"] for row in cursor.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def init_schema():
     with get_db_connection() as conn:
         cursor = conn.cursor()
@@ -72,6 +79,7 @@ def init_schema():
             fecha_completado TEXT,
             fecha_vencimiento TEXT,
             certificado_url TEXT,
+            periodo_anio INTEGER NOT NULL DEFAULT 2026,
             FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE,
             FOREIGN KEY (formacion_id) REFERENCES formaciones(id) ON DELETE CASCADE
         );
@@ -86,6 +94,7 @@ def init_schema():
             control_iso TEXT NOT NULL,
             archivo_url TEXT NOT NULL,
             hash_sha256 TEXT NOT NULL,
+            periodo_anio INTEGER NOT NULL DEFAULT 2026,
             created_at TEXT NOT NULL,
             FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE SET NULL
         );
@@ -99,6 +108,7 @@ def init_schema():
             nombre_caso TEXT NOT NULL,
             alcance_json TEXT NOT NULL,
             resultado_json TEXT NOT NULL,
+            periodo_anio INTEGER NOT NULL DEFAULT 2026,
             created_at TEXT NOT NULL
         );
         """)
@@ -138,7 +148,7 @@ def init_schema():
         );
         """)
 
-        # 9. Correos Enviados (Mock persistente)
+        # 9. Correos Enviados
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS correos_enviados (
             id TEXT PRIMARY KEY,
@@ -149,18 +159,20 @@ def init_schema():
             asunto TEXT NOT NULL,
             cuerpo TEXT NOT NULL,
             enviado_at TEXT NOT NULL,
-            hash_sha256 TEXT NOT NULL
+            hash_sha256 TEXT NOT NULL,
+            periodo_anio INTEGER NOT NULL DEFAULT 2026
         );
         """)
 
-        # 10. Matrículas LMS Mock (Mock persistente)
+        # 10. Matrículas LMS Mock
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS matriculas_lms_mock (
             id TEXT PRIMARY KEY,
             user_id TEXT NOT NULL,
             curso_id TEXT NOT NULL,
             matriculado_at TEXT NOT NULL,
-            estado TEXT NOT NULL DEFAULT 'inscrito'
+            estado TEXT NOT NULL DEFAULT 'inscrito',
+            periodo_anio INTEGER NOT NULL DEFAULT 2026
         );
         """)
 
@@ -177,7 +189,7 @@ def init_schema():
         );
         """)
 
-        # 12. Formularios de Capacitación Mock (Google Forms style)
+        # 12. Formularios de Capacitación
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS formularios_capacitacion (
             id TEXT PRIMARY KEY,
@@ -187,11 +199,14 @@ def init_schema():
             preguntas_json TEXT NOT NULL,
             destinatarios_json TEXT NOT NULL,
             estado TEXT NOT NULL DEFAULT 'borrador',
+            puntaje_minimo REAL NOT NULL DEFAULT 70.0,
+            incidente_origen_id TEXT,
+            periodo_anio INTEGER NOT NULL DEFAULT 2026,
             created_at TEXT NOT NULL
         );
         """)
 
-        # 13. Eventos y Recordatorios de Calendario Mock (Google Calendar / Outlook)
+        # 13. Eventos y Recordatorios de Calendario
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS eventos_calendario (
             id TEXT PRIMARY KEY,
@@ -203,9 +218,101 @@ def init_schema():
             ubicacion TEXT,
             enlace_reunion TEXT,
             estado TEXT NOT NULL DEFAULT 'programado',
+            ics_evidencia_id TEXT,
+            asistencias_json TEXT NOT NULL DEFAULT '[]',
+            periodo_anio INTEGER NOT NULL DEFAULT 2026,
             created_at TEXT NOT NULL
         );
         """)
+
+        # 14. Invitaciones Nominales a Formularios (Token único por persona)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS invitaciones_formulario (
+            id TEXT PRIMARY KEY,
+            form_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            email_destino TEXT NOT NULL,
+            token_acceso TEXT UNIQUE NOT NULL,
+            estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente', 'respondido', 'expirado')),
+            enviado_at TEXT NOT NULL,
+            respondido_at TEXT,
+            FOREIGN KEY (form_id) REFERENCES formularios_capacitacion(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE
+        );
+        """)
+
+        # 15. Respuestas de Formularios (Evidencia nominal calificada)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS respuestas_formulario (
+            id TEXT PRIMARY KEY,
+            form_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            invitacion_id TEXT,
+            respuestas_json TEXT NOT NULL,
+            puntaje_obtenido REAL NOT NULL,
+            puntaje_minimo REAL NOT NULL DEFAULT 70.0,
+            aprobado INTEGER NOT NULL CHECK(aprobado IN (0, 1)),
+            indice_percepcion REAL,
+            periodo_anio INTEGER NOT NULL DEFAULT 2026,
+            hash_sha256 TEXT NOT NULL,
+            submitted_at TEXT NOT NULL,
+            FOREIGN KEY (form_id) REFERENCES formularios_capacitacion(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+            FOREIGN KEY (invitacion_id) REFERENCES invitaciones_formulario(id) ON DELETE SET NULL
+        );
+        """)
+
+        # 16. Asistencias Nominales a Eventos de Calendario
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS asistencias_evento (
+            id TEXT PRIMARY KEY,
+            evento_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            email_asistente TEXT NOT NULL,
+            token_acceso TEXT UNIQUE NOT NULL,
+            estado TEXT NOT NULL DEFAULT 'convocado' CHECK(estado IN ('convocado', 'asistio', 'ausente')),
+            confirmado_at TEXT,
+            hash_sha256 TEXT,
+            FOREIGN KEY (evento_id) REFERENCES eventos_calendario(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES usuarios(id) ON DELETE CASCADE
+        );
+        """)
+
+        # 17. Campañas de Integración PIMS (Incidentes G8 / Auditorías / Riesgos)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS campanas_incidente (
+            id TEXT PRIMARY KEY,
+            trace_id TEXT NOT NULL,
+            origen_agente TEXT NOT NULL,
+            tipo_evento TEXT NOT NULL,
+            referencia_id TEXT NOT NULL,
+            periodo_anio INTEGER NOT NULL DEFAULT 2026,
+            severidad TEXT NOT NULL,
+            riesgo_escala_iso INTEGER,
+            controles_iso_json TEXT NOT NULL,
+            estamentos_json TEXT NOT NULL,
+            lecciones_aprendidas TEXT NOT NULL,
+            plan_capacitacion_json TEXT NOT NULL,
+            diagnostico_brecha_json TEXT NOT NULL,
+            formulario_id TEXT,
+            evaluacion_control_id TEXT,
+            estado TEXT NOT NULL DEFAULT 'pendiente_despacho',
+            created_at TEXT NOT NULL
+        );
+        """)
+
+        # Migraciones seguras para bases de datos ya creadas
+        _ensure_column(cursor, "formacion_usuario", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+        _ensure_column(cursor, "evidencias", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+        _ensure_column(cursor, "evaluaciones_control", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+        _ensure_column(cursor, "correos_enviados", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+        _ensure_column(cursor, "matriculas_lms_mock", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+        _ensure_column(cursor, "formularios_capacitacion", "puntaje_minimo", "REAL NOT NULL DEFAULT 70.0")
+        _ensure_column(cursor, "formularios_capacitacion", "incidente_origen_id", "TEXT")
+        _ensure_column(cursor, "formularios_capacitacion", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+        _ensure_column(cursor, "eventos_calendario", "ics_evidencia_id", "TEXT")
+        _ensure_column(cursor, "eventos_calendario", "asistencias_json", "TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(cursor, "eventos_calendario", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
 
         conn.commit()
 

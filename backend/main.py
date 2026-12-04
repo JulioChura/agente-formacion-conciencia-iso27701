@@ -3,15 +3,17 @@ import uuid
 import logging
 from datetime import datetime
 from typing import Optional, List, Dict, Any
+from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from langchain_core.messages import HumanMessage, AIMessage
 from langgraph.types import Command
 
-from config import JWT_EXPIRATION_HOURS
+from config import AGENT_MODE, DEFAULT_PERIODO_ANIO, EVIDENCIAS_PATH, JWT_EXPIRATION_HOURS
 from db import get_db_connection, init_schema, registrar_audit
+from schemas_pims import EventoPIMSInput, RegistrarAsistenciaRequest, ResponderFormularioRequest
 from auth import verify_password, create_access_token, get_current_user
 from agente import pims_agent_graph
 from actions import (
@@ -352,20 +354,21 @@ async def approve_endpoint(req: ApproveRequest, user: dict = Depends(get_current
 # ==============================================================================
 
 @app.get("/dashboard/estado")
-def obtener_estado_dashboard(user: dict = Depends(get_current_user)):
+def obtener_estado_dashboard(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
     """
     Datos de cumplimiento formativo del usuario y métricas institucionales (Control A.3.17).
     """
     user_id = user["id"]
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         cursos = conn.execute(
             """
             SELECT fu.*, f.titulo, f.control_iso
             FROM formacion_usuario fu
             JOIN formaciones f ON fu.formacion_id = f.id
-            WHERE fu.user_id = ?
+            WHERE fu.user_id = ? AND fu.periodo_anio = ?
             """,
-            (user_id,)
+            (user_id, periodo)
         ).fetchall()
 
         total_f = len(cursos)
@@ -394,6 +397,7 @@ def obtener_estado_dashboard(user: dict = Depends(get_current_user)):
             }
 
     return {
+        "periodo_anio": periodo,
         "usuario": {
             "id": user["id"],
             "nombre": user["nombre"],
@@ -426,34 +430,34 @@ def listar_correos_admin(user: dict = Depends(get_current_user)):
 # ==============================================================================
 
 @app.get("/dashboard/brechas")
-async def obtener_matriz_brechas_endpoint(rol: Optional[str] = None, user: dict = Depends(get_current_user)):
+async def obtener_matriz_brechas_endpoint(
+    rol: Optional[str] = None,
+    anio: Optional[int] = None,
+    user: dict = Depends(get_current_user)
+):
     """
     Devuelve la Matriz de Brechas de Competencia por Rol (Skill Gap Analysis)
     conforme a ISO/IEC 27701:2025 Cláusula 7.2, 7.3, Control A.3.17 y Ley 29733.
-    Incluye datos cuantitativos reales y el dictamen oficial del Agente Copiloto IA.
     """
     from brechas import obtener_o_generar_diagnostico_ia, calcular_matriz_brechas
     try:
-        # Si se pide filtrar por un rol específico, se calcula filtrado
         if rol:
-            return calcular_matriz_brechas(rol_filtro=rol)
-        # Por defecto, devuelve la matriz global institucional con el dictamen de la IA
-        data = await obtener_o_generar_diagnostico_ia(force_refresh=False, solicitante_id=user["id"])
+            return calcular_matriz_brechas(rol_filtro=rol, anio=anio)
+        data = await obtener_o_generar_diagnostico_ia(force_refresh=False, solicitante_id=user["id"], anio=anio)
         return data
     except Exception as e:
         logger.error(f"Error obteniendo matriz de brechas: {e}", exc_info=True)
-        # Fallback seguro con cálculo matemático directo
-        return calcular_matriz_brechas(rol_filtro=rol)
+        return calcular_matriz_brechas(rol_filtro=rol, anio=anio)
 
 @app.post("/dashboard/brechas/diagnosticar")
-async def forzar_diagnostico_brechas_ia(user: dict = Depends(get_current_user)):
+async def forzar_diagnostico_brechas_ia(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
     """
-    Fuerza la ejecución en vivo del diagnóstico por parte del Agente #8 Copiloto IA
+    Fuerza la ejecución en vivo del diagnóstico por parte del Agente Copiloto IA
     y persiste la evaluación como evidencia documental exigida por ISO 27701 Cláusula 7.2.
     """
     from brechas import obtener_o_generar_diagnostico_ia
     try:
-        data = await obtener_o_generar_diagnostico_ia(force_refresh=True, solicitante_id=user["id"])
+        data = await obtener_o_generar_diagnostico_ia(force_refresh=True, solicitante_id=user["id"], anio=anio)
         return data
     except Exception as e:
         logger.error(f"Error forzando diagnóstico IA de brechas: {e}", exc_info=True)
@@ -464,7 +468,11 @@ async def forzar_diagnostico_brechas_ia(user: dict = Depends(get_current_user)):
 # ==============================================================================
 
 @app.get("/dashboard/heatmap")
-async def obtener_mapa_calor_endpoint(facultad: Optional[str] = None, user: dict = Depends(get_current_user)):
+async def obtener_mapa_calor_endpoint(
+    facultad: Optional[str] = None,
+    anio: Optional[int] = None,
+    user: dict = Depends(get_current_user)
+):
     """
     Devuelve el Mapa de Calor (Heatmap) de Vulnerabilidad y Sensibilización sobre Riesgos PII
     conforme a ISO/IEC 27701:2025 Control A.3.17, Control A.3.11 y Ley 29733.
@@ -472,22 +480,22 @@ async def obtener_mapa_calor_endpoint(facultad: Optional[str] = None, user: dict
     from heatmap import obtener_o_generar_diagnostico_ia_heatmap, calcular_mapa_calor
     try:
         if facultad:
-            return calcular_mapa_calor(facultad_filtro=facultad)
-        data = await obtener_o_generar_diagnostico_ia_heatmap(force_refresh=False, solicitante_id=user["id"])
+            return calcular_mapa_calor(facultad_filtro=facultad, anio=anio)
+        data = await obtener_o_generar_diagnostico_ia_heatmap(force_refresh=False, solicitante_id=user["id"], anio=anio)
         return data
     except Exception as e:
         logger.error(f"Error obteniendo mapa de calor: {e}", exc_info=True)
-        return calcular_mapa_calor(facultad_filtro=facultad)
+        return calcular_mapa_calor(facultad_filtro=facultad, anio=anio)
 
 @app.post("/dashboard/heatmap/diagnosticar")
-async def forzar_diagnostico_heatmap_ia(user: dict = Depends(get_current_user)):
+async def forzar_diagnostico_heatmap_ia(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
     """
     Fuerza el diagnóstico termográfico en vivo con el Copiloto IA y guarda la evaluación
     en evaluaciones_control para trazabilidad y auditoría.
     """
     from heatmap import obtener_o_generar_diagnostico_ia_heatmap
     try:
-        data = await obtener_o_generar_diagnostico_ia_heatmap(force_refresh=True, solicitante_id=user["id"])
+        data = await obtener_o_generar_diagnostico_ia_heatmap(force_refresh=True, solicitante_id=user["id"], anio=anio)
         return data
     except Exception as e:
         logger.error(f"Error forzando diagnóstico IA de heatmap: {e}", exc_info=True)
@@ -501,6 +509,7 @@ async def forzar_diagnostico_heatmap_ia(user: dict = Depends(get_current_user)):
 async def obtener_radar_cobertura_endpoint(
     estamento: Optional[str] = None,
     facultad: Optional[str] = None,
+    anio: Optional[int] = None,
     user: dict = Depends(get_current_user)
 ):
     """
@@ -510,53 +519,414 @@ async def obtener_radar_cobertura_endpoint(
     from radar import obtener_o_generar_diagnostico_ia_radar, calcular_radar_cobertura
     try:
         if estamento or facultad:
-            return calcular_radar_cobertura(estamento_filtro=estamento, facultad_filtro=facultad)
-        data = await obtener_o_generar_diagnostico_ia_radar(force_refresh=False, solicitante_id=user["id"])
+            return calcular_radar_cobertura(estamento_filtro=estamento, facultad_filtro=facultad, anio=anio)
+        data = await obtener_o_generar_diagnostico_ia_radar(force_refresh=False, solicitante_id=user["id"], anio=anio)
         return data
     except Exception as e:
         logger.error(f"Error obteniendo radar de cobertura: {e}", exc_info=True)
-        return calcular_radar_cobertura(estamento_filtro=estamento, facultad_filtro=facultad)
+        return calcular_radar_cobertura(estamento_filtro=estamento, facultad_filtro=facultad, anio=anio)
 
 @app.post("/dashboard/radar/diagnosticar")
-async def forzar_diagnostico_radar_ia(user: dict = Depends(get_current_user)):
+async def forzar_diagnostico_radar_ia(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
     """
     Fuerza el diagnóstico multiaxial en vivo con el Copiloto IA y guarda la evaluación
     en evaluaciones_control para trazabilidad y auditoría PIMS.
     """
     from radar import obtener_o_generar_diagnostico_ia_radar
     try:
-        data = await obtener_o_generar_diagnostico_ia_radar(force_refresh=True, solicitante_id=user["id"])
+        data = await obtener_o_generar_diagnostico_ia_radar(force_refresh=True, solicitante_id=user["id"], anio=anio)
         return data
     except Exception as e:
         logger.error(f"Error forzando diagnóstico IA de radar: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error en diagnóstico IA de radar: {str(e)}")
 
 # ==============================================================================
-# ENDPOINTS DE FORMULARIOS GOOGLE FORMS Y CALENDARIO MOCK
+# ENDPOINTS DE FORMULARIOS (INVITACIONES TOKENIZADAS, RESPUESTAS Y RESULTADOS)
 # ==============================================================================
 
 @app.get("/formularios")
-async def listar_formularios_capacitacion(user: dict = Depends(get_current_user)):
-    """
-    Lista todos los formularios de evaluación interactiva creados.
-    """
+async def listar_formularios_capacitacion(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
+    """Lista todos los formularios de evaluación interactiva con conteos de participación."""
     with get_db_connection() as conn:
-        forms = conn.execute("SELECT * FROM formularios_capacitacion ORDER BY created_at DESC").fetchall()
+        if anio:
+            forms = conn.execute(
+                "SELECT * FROM formularios_capacitacion WHERE periodo_anio = ? ORDER BY created_at DESC",
+                (anio,)
+            ).fetchall()
+        else:
+            forms = conn.execute(
+                "SELECT * FROM formularios_capacitacion ORDER BY periodo_anio DESC, created_at DESC"
+            ).fetchall()
+
         for f in forms:
             f["preguntas"] = json.loads(f["preguntas_json"]) if f.get("preguntas_json") else []
             f["destinatarios"] = json.loads(f["destinatarios_json"]) if f.get("destinatarios_json") else []
+            inv_count = conn.execute(
+                "SELECT count(*) AS c FROM invitaciones_formulario WHERE form_id = ?", (f["id"],)
+            ).fetchone()["c"]
+            resps = conn.execute(
+                "SELECT puntaje_obtenido, aprobado FROM respuestas_formulario WHERE form_id = ?", (f["id"],)
+            ).fetchall()
+            f["total_invitados"] = inv_count
+            f["total_respondidos"] = len(resps)
+            f["aprobados"] = sum(1 for r in resps if r["aprobado"] == 1)
+            f["puntaje_promedio"] = round(sum(r["puntaje_obtenido"] for r in resps) / len(resps), 1) if resps else 0.0
     return {"status": "success", "total": len(forms), "formularios": forms}
 
+
+@app.get("/mis-evaluaciones")
+async def obtener_mis_evaluaciones(user: dict = Depends(get_current_user)):
+    """Lista los formularios asignados al usuario autenticado."""
+    from formularios_service import listar_mis_evaluaciones
+    items = listar_mis_evaluaciones(user["id"])
+    return {"status": "success", "total": len(items), "evaluaciones": items}
+
+
+@app.get("/formularios/responder/{form_id}")
+async def obtener_formulario_para_llenado(form_id: str, token: Optional[str] = None):
+    """
+    Endpoint público/tokenizado para abrir una evaluación identificando a la persona
+    por su token nominal único (o vía endpoint autenticado).
+    """
+    from formularios_service import obtener_formulario_para_responder
+    try:
+        return obtener_formulario_para_responder(form_id=form_id, token=token)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
+@app.get("/formularios/responder-sesion/{form_id}")
+async def obtener_formulario_autenticado(form_id: str, user: dict = Depends(get_current_user)):
+    """Permite abrir una evaluación usando la sesión JWT del usuario logueado."""
+    from formularios_service import obtener_formulario_para_responder
+    try:
+        return obtener_formulario_para_responder(form_id=form_id, user_id=user["id"])
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
+@app.post("/formularios/responder/{form_id}")
+async def enviar_respuesta_formulario(form_id: str, req: ResponderFormularioRequest):
+    """Registra la respuesta nominal por token, califica y emite certificado si aprueba."""
+    from formularios_service import registrar_respuesta_formulario
+    try:
+        return registrar_respuesta_formulario(
+            form_id=form_id,
+            respuestas_usuario=req.respuestas,
+            token=req.token,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
+@app.post("/formularios/responder-sesion/{form_id}")
+async def enviar_respuesta_formulario_autenticado(
+    form_id: str,
+    req: ResponderFormularioRequest,
+    user: dict = Depends(get_current_user),
+):
+    """Registra la respuesta usando el usuario autenticado por JWT."""
+    from formularios_service import registrar_respuesta_formulario
+    try:
+        return registrar_respuesta_formulario(
+            form_id=form_id,
+            respuestas_usuario=req.respuestas,
+            token=req.token,
+            user_id=user["id"],
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
+@app.get("/formularios/{form_id}/resultados")
+async def ver_resultados_formulario(form_id: str, user: dict = Depends(get_current_user)):
+    """Devuelve estadísticas y listado nominal de respondidos/pendientes de un formulario."""
+    if user["rol"] not in ("admin", "jefe", "auditor"):
+        raise HTTPException(status_code=403, detail="Solo DPO, Jefaturas o Auditores pueden consultar resultados nominales.")
+    from formularios_service import obtener_resultados_formulario
+    try:
+        return obtener_resultados_formulario(form_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+# ==============================================================================
+# ENDPOINTS DE CALENDARIO (.ICS + ASISTENCIA NOMINAL)
+# ==============================================================================
+
 @app.get("/eventos/calendario")
-async def listar_eventos_calendario(user: dict = Depends(get_current_user)):
-    """
-    Lista los eventos y recordatorios de capacitación agendados en el calendario institucional.
-    """
+async def listar_eventos_calendario(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
+    """Lista los eventos y recordatorios de capacitación agendados en el calendario institucional."""
+    from datetime import timedelta
+    from urllib.parse import quote
+
     with get_db_connection() as conn:
-        eventos = conn.execute("SELECT * FROM eventos_calendario ORDER BY fecha_inicio ASC").fetchall()
+        if anio:
+            eventos = conn.execute(
+                "SELECT * FROM eventos_calendario WHERE periodo_anio = ? ORDER BY fecha_inicio DESC",
+                (anio,)
+            ).fetchall()
+        else:
+            eventos = conn.execute(
+                "SELECT * FROM eventos_calendario ORDER BY fecha_inicio DESC"
+            ).fetchall()
         for ev in eventos:
             ev["asistentes"] = json.loads(ev["asistentes_json"]) if ev.get("asistentes_json") else []
+            # Normalizar enlaces de sala ficticios heredados a sala Jitsi real
+            if not ev.get("enlace_reunion") or "meet.google.com/unsa-" in str(ev.get("enlace_reunion")):
+                ev["enlace_reunion"] = f"https://meet.jit.si/UNSA-PIMS-{ev['id']}"
+
+            try:
+                dt_start = datetime.fromisoformat(str(ev["fecha_inicio"]).replace(" ", "T"))
+            except Exception:
+                dt_start = datetime.now()
+            dt_end = dt_start + timedelta(minutes=int(ev.get("duracion_minutos") or 60))
+            g_dates = f"{dt_start.strftime('%Y%m%dT%H%M%S')}/{dt_end.strftime('%Y%m%dT%H%M%S')}"
+            details_txt = f"{ev.get('descripcion') or ''}\nEnlace: {ev['enlace_reunion']}".strip()
+            ev["google_calendar_url"] = (
+                "https://calendar.google.com/calendar/render?action=TEMPLATE"
+                f"&text={quote(ev['titulo'])}"
+                f"&dates={g_dates}"
+                f"&details={quote(details_txt)}"
+                f"&location={quote(ev.get('ubicacion') or 'Virtual')}"
+            )
+            ev["outlook_calendar_url"] = (
+                "https://outlook.live.com/calendar/0/deeplink/compose?path=/calendar/action/compose&rru=addevent"
+                f"&subject={quote(ev['titulo'])}"
+                f"&startdt={quote(dt_start.strftime('%Y-%m-%dT%H:%M:%S'))}"
+                f"&enddt={quote(dt_end.strftime('%Y-%m-%dT%H:%M:%S'))}"
+                f"&body={quote(details_txt)}"
+                f"&location={quote(ev.get('ubicacion') or 'Virtual')}"
+            )
+
+            att_rows = conn.execute(
+                "SELECT estado, count(*) AS c FROM asistencias_evento WHERE evento_id = ? GROUP BY estado",
+                (ev["id"],)
+            ).fetchall()
+            att_summary = {r["estado"]: r["c"] for r in att_rows}
+            ev["asistencias_resumen"] = {
+                "asistio": att_summary.get("asistio", 0),
+                "convocado": att_summary.get("convocado", 0),
+                "ausente": att_summary.get("ausente", 0),
+            }
+            ev["ics_download_url"] = (
+                f"/evidencias/{ev['ics_evidencia_id']}/descargar" if ev.get("ics_evidencia_id") else None
+            )
     return {"status": "success", "total": len(eventos), "eventos": eventos}
+
+
+@app.post("/eventos/calendario/{evento_id}/asistencia")
+async def registrar_asistencia_evento(
+    evento_id: str,
+    req: RegistrarAsistenciaRequest,
+    user: dict = Depends(get_current_user),
+):
+    """Permite confirmar asistencia nominal a un evento formativo (creando el registro si el usuario no estaba en la lista inicial)."""
+    import hashlib
+    now = datetime.now().isoformat()
+    target_uid = req.user_id or user["id"]
+    with get_db_connection() as conn:
+        ev = conn.execute("SELECT id FROM eventos_calendario WHERE id = ?", (evento_id,)).fetchone()
+        if not ev:
+            raise HTTPException(status_code=404, detail="Evento no encontrado.")
+
+        if req.token:
+            att = conn.execute(
+                "SELECT * FROM asistencias_evento WHERE evento_id = ? AND token_acceso = ?",
+                (evento_id, req.token)
+            ).fetchone()
+            if not att:
+                raise HTTPException(status_code=404, detail="Token de asistencia inválido para ese evento.")
+            att_uid = att["user_id"]
+            att_id = att["id"]
+        else:
+            att = conn.execute(
+                "SELECT * FROM asistencias_evento WHERE evento_id = ? AND user_id = ?",
+                (evento_id, target_uid)
+            ).fetchone()
+            if att:
+                att_uid = att["user_id"]
+                att_id = att["id"]
+            else:
+                # Upsert limpio para cualquier usuario autenticado (ej. admin/DPO participando en taller)
+                u_row = conn.execute("SELECT id, email FROM usuarios WHERE id = ?", (target_uid,)).fetchone()
+                if not u_row:
+                    raise HTTPException(status_code=404, detail="Usuario no encontrado.")
+                att_id = f"att_{uuid.uuid4().hex[:10]}"
+                att_uid = u_row["id"]
+                conn.execute(
+                    """
+                    INSERT INTO asistencias_evento (
+                        id, evento_id, user_id, email_asistente, token_acceso, estado
+                    ) VALUES (?, ?, ?, ?, ?, 'convocado')
+                    """,
+                    (att_id, evento_id, att_uid, u_row["email"], uuid.uuid4().hex[:20]),
+                )
+
+        h = hashlib.sha256(f"ATT|{evento_id}|{att_uid}|{req.estado}|{now}".encode("utf-8")).hexdigest()
+        conn.execute(
+            "UPDATE asistencias_evento SET estado = ?, confirmado_at = ?, hash_sha256 = ? WHERE id = ?",
+            (req.estado, now, h, att_id)
+        )
+    registrar_audit(att_uid, "confirmar_asistencia_evento", {"evento_id": evento_id, "estado": req.estado})
+    return {"status": "success", "evento_id": evento_id, "user_id": att_uid, "estado": req.estado, "hash_sha256": h}
+
+
+@app.get("/eventos/calendario/{evento_id}/ics")
+async def generar_y_descargar_ics(evento_id: str, user: dict = Depends(get_current_user)):
+    """Genera (si no existe) y descarga el archivo .ics estándar de un evento."""
+    from exportador import generar_evento_ics
+    with get_db_connection() as conn:
+        ev = conn.execute("SELECT * FROM eventos_calendario WHERE id = ?", (evento_id,)).fetchone()
+        if not ev:
+            raise HTTPException(status_code=404, detail="Evento no encontrado")
+        evi_id = ev.get("ics_evidencia_id")
+        if not evi_id:
+            res = generar_evento_ics(ev, solicitante_id=user["id"])
+            evi_id = res["evidencia_id"]
+        evi = conn.execute("SELECT archivo_url FROM evidencias WHERE id = ?", (evi_id,)).fetchone()
+    if not evi or not Path(evi["archivo_url"]).exists():
+        raise HTTPException(status_code=404, detail="Archivo .ics no encontrado en disco")
+    return FileResponse(evi["archivo_url"], media_type="text/calendar", filename=f"Evento_{evento_id}.ics")
+
+
+# ==============================================================================
+# ENDPOINTS DE EXPORTACIÓN DOCUMENTAL (DOCX PLANTILLA #09 + PDF REALES)
+# ==============================================================================
+
+@app.get("/exportar/plan-capacitacion")
+async def exportar_plan_capacitacion_endpoint(
+    anio: Optional[int] = None,
+    version: str = "1.0",
+    user: dict = Depends(get_current_user),
+):
+    """Rellena y descarga la plantilla oficial 09_Plan_de_capacitacion_y_concienciacion_ES.docx."""
+    from exportador import exportar_plan_capacitacion_docx
+    res = exportar_plan_capacitacion_docx(anio=anio, version=version, solicitante_id=user["id"])
+    return FileResponse(
+        res["archivo_url"],
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=res["archivo"],
+    )
+
+
+@app.get("/exportar/brechas")
+async def exportar_brechas_pdf_endpoint(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
+    """Genera y descarga el Informe Ejecutivo PDF de la Matriz de Brechas."""
+    from exportador import exportar_informe_brechas_pdf
+    res = exportar_informe_brechas_pdf(anio=anio, solicitante_id=user["id"])
+    return FileResponse(res["archivo_url"], media_type="application/pdf", filename=res["archivo"])
+
+
+@app.get("/exportar/formulario/{form_id}")
+async def exportar_registro_formulario_endpoint(form_id: str, user: dict = Depends(get_current_user)):
+    """Genera y descarga el Registro de Eficacia de Evaluación (REG-PIMS-7.2-02) en PDF."""
+    from exportador import exportar_registro_formulario_pdf
+    try:
+        res = exportar_registro_formulario_pdf(form_id=form_id, solicitante_id=user["id"])
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return FileResponse(res["archivo_url"], media_type="application/pdf", filename=res["archivo"])
+
+
+@app.get("/evidencias/{evidencia_id}/descargar")
+async def descargar_evidencia_archivo(evidencia_id: str):
+    """Descarga un archivo de evidencia generado en ./evidencias/ (PDF, DOCX o ICS)."""
+    with get_db_connection() as conn:
+        ev = conn.execute("SELECT * FROM evidencias WHERE id = ?", (evidencia_id,)).fetchone()
+    if not ev:
+        raise HTTPException(status_code=404, detail="Evidencia no encontrada")
+    path = Path(ev["archivo_url"])
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Archivo físico de evidencia aún no generado en disco")
+    suffix = path.suffix.lower()
+    media = (
+        "application/pdf"
+        if suffix == ".pdf"
+        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if suffix == ".docx"
+        else "text/calendar"
+        if suffix == ".ics"
+        else "application/octet-stream"
+    )
+    return FileResponse(str(path), media_type=media, filename=path.name)
+
+
+# ==============================================================================
+# ENDPOINTS DE INTEGRACIÓN MULTIAGENTE PIMS (JSON ENTRADA / SALIDA)
+# ==============================================================================
+
+@app.get("/health")
+async def health_check():
+    return {
+        "status": "ok",
+        "agente": "G1_formacion_conciencia",
+        "agent_mode": AGENT_MODE,
+        "timestamp": datetime.now().isoformat(),
+    }
+
+
+@app.post("/integracion/evento-pims")
+async def recibir_evento_pims_endpoint(payload: EventoPIMSInput, user: dict = Depends(get_current_user)):
+    """Recibe JSON sin PII desde G8 (Incidentes), Auditorías o Riesgos y retorna plan estructurado."""
+    from integracion import procesar_evento_pims
+    return await procesar_evento_pims(payload, solicitante_id=user["id"])
+
+
+@app.post("/integracion/campanas/{campana_id}/despachar")
+async def despachar_campana_endpoint(campana_id: str, user: dict = Depends(get_current_user)):
+    """Activa el formulario de una campaña inter-agente y despacha enlaces nominales."""
+    from integracion import despachar_campana_incidente
+    try:
+        return despachar_campana_incidente(campana_id, solicitante_id=user["id"])
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/integracion/campanas")
+async def listar_campanas_endpoint(user: dict = Depends(get_current_user)):
+    from integracion import listar_campanas_pims
+    return {"status": "success", "campanas": listar_campanas_pims()}
+
+
+@app.get("/integracion/campanas/{campana_id}")
+async def obtener_campana_endpoint(campana_id: str, user: dict = Depends(get_current_user)):
+    from integracion import obtener_estado_campana
+    try:
+        return obtener_estado_campana(campana_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/integracion/indicadores")
+async def obtener_indicadores_integracion(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
+    from integracion import obtener_indicadores_pims
+    return obtener_indicadores_pims(anio=anio)
+
+
+@app.get("/integracion/soa/a3-17")
+async def obtener_soa_integracion(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
+    from integracion import obtener_soa_control_a3_17
+    return obtener_soa_control_a3_17(anio=anio)
+
+
+@app.get("/integracion/plan-capacitacion/descargar")
+async def descargar_plan_integracion(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
+    from exportador import exportar_plan_capacitacion_docx
+    res = exportar_plan_capacitacion_docx(anio=anio, solicitante_id=user["id"])
+    return FileResponse(
+        res["archivo_url"],
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=res["archivo"],
+    )
 
 if __name__ == "__main__":
     import uvicorn

@@ -45,6 +45,22 @@
       >
         Radar de cobertura
       </button>
+      <button
+        class="side-nav-item"
+        :class="{ on: chatStore.activeTab === 'evaluaciones' }"
+        type="button"
+        @click="chatStore.setActiveTab('evaluaciones')"
+      >
+        Evaluaciones y calendario
+      </button>
+      <button
+        class="side-nav-item"
+        :class="{ on: chatStore.activeTab === 'integracion' }"
+        type="button"
+        @click="chatStore.setActiveTab('integracion')"
+      >
+        Integración PIMS (JSON)
+      </button>
     </nav>
 
     <div class="sidebar-conversations">

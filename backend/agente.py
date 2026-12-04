@@ -1,12 +1,14 @@
 import json
 import logging
 import re
+import uuid
+from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, SystemMessage
 from langgraph.graph import StateGraph, END
 from langgraph.types import interrupt, Command
 
-from config import DB_PATH
+from config import DB_PATH, DEFAULT_PERIODO_ANIO
 from state import PIMSState
 from prompts import SYSTEM_PROMPT, INTENT_CLASSIFICATION_PROMPT
 from rag import buscar_normativa_iso, buscar_politica_negocio
@@ -25,13 +27,126 @@ checkpointer = MemorySaver()
 logger.info("Checkpointer MemorySaver configurado para LangGraph.")
 
 
+def _normalizar_facultad(raw_fac: Optional[str], texto: str = "") -> Optional[str]:
+    for candidate in (raw_fac or "", texto or ""):
+        low = candidate.strip().lower()
+        if not low:
+            continue
+        if "administraci" in low and ("central" in low or "facultad" in low or raw_fac):
+            return "Administración Central"
+        if "social" in low:
+            return "Sociales"
+        if "ingenier" in low:
+            return "Ingeniería"
+        if "medicina" in low:
+            return "Medicina"
+        if "derecho" in low:
+            return "Derecho"
+    if raw_fac:
+        cleaned = re.sub(r"^(?:facultad|área|area)\s+de\s+", "", raw_fac.strip(), flags=re.IGNORECASE)
+        return cleaned or None
+    return None
+
+
+def _detectar_campana_heatmap(texto: str):
+    t_low = (texto or "").lower()
+    if not any(w in t_low for w in ("campañ", "campan", "sensibiliz", "eje", "comunicado preventivo")):
+        return None
+    from heatmap import EJES_RIESGO_PII
+
+    for eje_id, meta in EJES_RIESGO_PII.items():
+        if eje_id in t_low or meta["nombre"].lower() in t_low:
+            return eje_id, meta
+    keyword_map = {
+        "phishing_social": ("phishing", "ingeniería social", "ingenieria social"),
+        "fuga_investigacion": ("fuga de pii", "investigación y docencia", "investigacion y docencia"),
+        "derechos_arco": ("derechos arco", "trámite de derechos", "tramite de derechos"),
+        "retencion_custodia": ("retención indebida", "retencion indebida", "custodia de archivos"),
+        "consentimiento_digital": ("consentimiento digital", "transparencia web"),
+        "respuesta_brechas": ("respuesta tardía", "respuesta tardia", "reporte de brechas", "24h"),
+    }
+    for eje_id, kws in keyword_map.items():
+        if any(k in t_low for k in kws):
+            return eje_id, EJES_RIESGO_PII[eje_id]
+    return None
+
+
+def _prioridad_real_sql() -> str:
+    return (
+        "CASE "
+        "WHEN LOWER(email) IN ('juliochura68@gmail.com', 'churajulio68@gmail.com', 'jchuraaca@unsa.edu.pe') THEN 0 "
+        "WHEN LOWER(email) NOT LIKE '%@unsa.edu.pe' THEN 1 "
+        "ELSE 2 END"
+    )
+
+
+def _resolver_usuarios_especificos(
+    last_text: str,
+    entidades: Dict[str, Any],
+    user_rol: str,
+    user_facultad: Optional[str],
+    user_id: Optional[str],
+    conn,
+):
+    """Resuelve usuarios concretos mencionados por email, ID o nombre respetando RBAC."""
+    email_mencionado = (entidades.get("email_destinatario") or "").strip().lower()
+    email_regex = [e.lower() for e in re.findall(r'[\w\.-]+@[\w\.-]+\.\w+', last_text or "")]
+    target_emails = []
+    for e in ([email_mencionado] if email_mencionado else []) + email_regex:
+        if e and e not in target_emails:
+            target_emails.append(e)
+
+    tokens_texto = set(re.findall(r'[\w\.-]+', (last_text or "").lower()))
+    nombre_entidad = (entidades.get("nombre_destinatario") or "").strip().lower()
+    palabras_genericas = {
+        "nuevo", "nuevos", "usuario", "usuarios", "docente", "docentes", "profe", "profesores",
+        "administrativo", "administrativos", "jefe", "jefes", "jefaturas", "auditor", "auditores",
+        "admin", "admins", "estamento", "facultad", "personal", "todos", "unidad", "unidades",
+        "curso", "cursos", "correo", "meet", "reunion", "reunión", "privacidad",
+    }
+
+    todos_users = conn.execute(
+        f"SELECT id, nombre, email, rol, facultad, departamento FROM usuarios WHERE activo = 1 ORDER BY {_prioridad_real_sql()}, id"
+    ).fetchall()
+
+    matched = []
+    seen_ids = set()
+    for u in todos_users:
+        if user_rol in ("docente", "administrativo", "estudiante") and u["id"] != user_id:
+            continue
+        if user_rol == "jefe" and user_facultad and u["facultad"] != user_facultad and u["id"] != user_id:
+            continue
+
+        u_id = u["id"].lower()
+        u_nom = u["nombre"].lower()
+        u_em = u["email"].lower()
+
+        id_coincide = (u_id in tokens_texto) or (nombre_entidad and u_id == nombre_entidad)
+        email_coincide = any(em == u_em or em in u_em for em in target_emails)
+        nom_coincide = (
+            bool(nombre_entidad)
+            and len(nombre_entidad) >= 4
+            and nombre_entidad not in palabras_genericas
+            and nombre_entidad in u_nom
+        )
+
+        if id_coincide or email_coincide or nom_coincide:
+            if u["id"] not in seen_ids:
+                seen_ids.add(u["id"])
+                matched.append(dict(u))
+
+    matched_emails = {m["email"].lower() for m in matched}
+    external_emails = [em for em in target_emails if em not in matched_emails]
+    return matched, external_emails
+
+
 def _normalizar_rol_entidad(texto, entidades):
     texto_lower = (texto or "").lower()
     if re.search(r"\badministrativ", texto_lower):
         entidades["rol"] = "administrativo"
     elif re.search(r"\bdocente|\bprofe", texto_lower):
         entidades["rol"] = "docente"
-    elif re.search(r"\bjefe|\bjefatur", texto_lower):
+    elif re.search(r"\bjefe|\bjefatur|\bdirecci", texto_lower):
         entidades["rol"] = "jefe"
     elif re.search(r"\bauditor", texto_lower):
         entidades["rol"] = "auditor"
@@ -194,6 +309,12 @@ async def node_classify_intent(state: PIMSState) -> Dict[str, Any]:
         entidades = {}
 
     logger.info(f"Intención clasificada flexiblemente: {intent} | Entidades: {entidades}")
+    campana_hm = _detectar_campana_heatmap(last_text)
+    if campana_hm and intent not in ("formulario_capacitacion",):
+        intent = "accion_masiva"
+        entidades["tipo_accion"] = "correo"
+        entidades["heatmap_eje_id"] = campana_hm[0]
+
     return {
         "intent": intent,
         "tool_args": entidades
@@ -230,10 +351,42 @@ async def node_tool_call(state: PIMSState) -> Dict[str, Any]:
     last_text = state["messages"][-1].content.lower()
 
     if intent == "consulta_estado":
-        res = await MCPClient.call_tool("consultar_estado_formacion", {"user_id": user_id})
+        target_uid = user_id
+        if user_rol in ("admin", "jefe", "auditor"):
+            with get_db_connection() as conn:
+                matched_u, _ = _resolver_usuarios_especificos(
+                    state["messages"][-1].content, entidades, user_rol, user_facultad, user_id, conn
+                )
+            if len(matched_u) == 1:
+                target_uid = matched_u[0]["id"]
+            elif len(matched_u) > 1:
+                perfiles = []
+                for mu in matched_u[:5]:
+                    perfiles.append(await MCPClient.call_tool("consultar_estado_formacion", {"user_id": mu["id"]}))
+                return {"tool_name": "consultar_estado_formacion", "tool_result": {"status": "success", "perfiles": perfiles}}
+
+        res = await MCPClient.call_tool("consultar_estado_formacion", {"user_id": target_uid})
         return {"tool_name": "consultar_estado_formacion", "tool_result": res}
 
     elif intent == "consulta_usuarios":
+        with get_db_connection() as conn:
+            matched_u, _ = _resolver_usuarios_especificos(
+                state["messages"][-1].content, entidades, user_rol, user_facultad, user_id, conn
+            )
+        if matched_u and not any(w in last_text for w in ("todos", "lista", "agrup", "facultad", "nuevos", "ingresantes")):
+            if len(matched_u) == 1:
+                res = await MCPClient.call_tool("consultar_estado_formacion", {"user_id": matched_u[0]["id"]})
+                return {"tool_name": "consultar_estado_formacion", "tool_result": res}
+            return {
+                "tool_name": "listar_usuarios",
+                "tool_result": {
+                    "status": "success",
+                    "total": len(matched_u),
+                    "usuarios": matched_u,
+                    "agrupado_por_facultad": _agrupar_usuarios(matched_u),
+                },
+            }
+
         filtros = {}
         if entidades.get("antiguedad_dias"):
             filtros["antiguedad_dias"] = int(entidades["antiguedad_dias"])
@@ -247,14 +400,9 @@ async def node_tool_call(state: PIMSState) -> Dict[str, Any]:
         elif "administrativo" in last_text:
             filtros["rol"] = "administrativo"
 
-        if entidades.get("facultad"):
-            filtros["facultad"] = entidades["facultad"]
-        elif "ingenier" in last_text:
-            filtros["facultad"] = "Ingeniería"
-        elif "medicina" in last_text:
-            filtros["facultad"] = "Medicina"
-        elif "derecho" in last_text:
-            filtros["facultad"] = "Derecho"
+        fac_norm = _normalizar_facultad(entidades.get("facultad"), last_text)
+        if fac_norm:
+            filtros["facultad"] = fac_norm
 
         res = await MCPClient.call_tool("listar_usuarios", {
             "filtros": filtros,
@@ -276,63 +424,158 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
     last_text = state["messages"][-1].content
     user_id = state.get("user_id")
     user_rol = state.get("user_rol", "admin")
+    user_facultad = state.get("user_facultad")
     conversacion_id = state.get("conversacion_id") or "conv_current"
     entidades = state.get("tool_args") or {}
     intent = state.get("intent")
 
+    # Caso Acción Individual (Certificado o Matrícula personal / usuario específico)
+    if intent == "accion_individual":
+        t_low = last_text.lower()
+        m_curso = re.search(r"\bf00[1-5]\b", t_low)
+        fid = entidades.get("formacion_id") or (m_curso.group(0) if m_curso else None)
+        target_uid = user_id
+        if user_rol in ("admin", "jefe"):
+            with get_db_connection() as conn:
+                matched_u, _ = _resolver_usuarios_especificos(last_text, entidades, user_rol, user_facultad, user_id, conn)
+            if len(matched_u) == 1:
+                target_uid = matched_u[0]["id"]
+
+        if any(w in t_low for w in ["certificado", "constancia", "diploma", "descargar"]):
+            with get_db_connection() as conn:
+                if fid:
+                    row = conn.execute(
+                        """
+                        SELECT fu.formacion_id, fu.estado, f.titulo
+                        FROM formacion_usuario fu
+                        JOIN formaciones f ON fu.formacion_id = f.id
+                        WHERE fu.user_id = ? AND fu.formacion_id = ? AND fu.estado = 'completado'
+                        ORDER BY fu.periodo_anio DESC LIMIT 1
+                        """,
+                        (target_uid, fid),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        """
+                        SELECT fu.formacion_id, fu.estado, f.titulo
+                        FROM formacion_usuario fu
+                        JOIN formaciones f ON fu.formacion_id = f.id
+                        WHERE fu.user_id = ? AND fu.estado = 'completado'
+                        ORDER BY fu.periodo_anio DESC, fu.fecha_completado DESC LIMIT 1
+                        """,
+                        (target_uid,),
+                    ).fetchone()
+
+            if not row:
+                return {
+                    "pending_action": None,
+                    "requires_approval": False,
+                    "tool_result": {
+                        "status": "info",
+                        "message": f"El usuario '{target_uid}' aún no registra ese curso como completado para emitir certificado.",
+                    },
+                }
+
+            payload = {
+                "user_id": target_uid,
+                "formacion_id": row["formacion_id"],
+                "preview": {
+                    "destinatarios": [target_uid],
+                    "total": 1,
+                    "curso": f"{row['titulo']} ({row['formacion_id']})",
+                    "accion": "Generar Certificado PDF oficial con hash SHA-256",
+                },
+            }
+            accion_rec = registrar_accion_pendiente(conversacion_id, "generar_certificado", payload)
+            return {"pending_action": accion_rec, "requires_approval": True}
+
+        fid = fid or "f001"
+        with get_db_connection() as conn:
+            curso = conn.execute("SELECT id, titulo FROM formaciones WHERE id = ?", (fid,)).fetchone()
+        curso_nombre = f"{curso['titulo']} ({fid})" if curso else fid
+        payload = {
+            "user_id": target_uid,
+            "formacion_id": fid,
+            "preview": {
+                "destinatarios": [target_uid],
+                "total": 1,
+                "curso": curso_nombre,
+                "accion": "Matrícula individual en LMS Moodle UNSA",
+            },
+        }
+        accion_rec = registrar_accion_pendiente(conversacion_id, "inscribir_individual", payload)
+        return {"pending_action": accion_rec, "requires_approval": True}
+
     # Caso Formulario Google Forms
     if intent == "formulario_capacitacion" or any(w in last_text.lower() for w in ["formulario", "google form", "forms", "encuesta", "cuestionario"]):
         titulo = entidades.get("titulo_evento_o_form") or "Diagnóstico y Evaluación Formativa de Conciencia en Privacidad"
-        descripcion = "Formulario interactivo tipo Google Forms para evaluar competencias en la Ley 29733 e ISO/IEC 27701 (Control A.3.17)."
-        curso_id = entidades.get("formacion_id") or "f003"
+        descripcion = "Formulario interactivo con enlaces nominales para evaluar competencias en la Ley 29733 e ISO/IEC 27701 (Control A.3.17)."
+        m_curso = re.search(r"\bf00[1-5]\b", last_text.lower())
+        curso_id = entidades.get("formacion_id") or (m_curso.group(0) if m_curso else "f003")
 
         destinatarios = []
         nombres = []
+        t_low_form = last_text.lower()
+        fac_form = _normalizar_facultad(entidades.get("facultad"), t_low_form)
         with get_db_connection() as conn:
-            if entidades.get("rol"):
-                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE rol = ?", (entidades["rol"],)).fetchall()
-            elif "docente" in last_text.lower():
-                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE rol = 'docente'").fetchall()
-            elif "administrativo" in last_text.lower():
-                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE rol = 'administrativo'").fetchall()
+            matched_u, ext_emails = _resolver_usuarios_especificos(
+                last_text, entidades, user_rol, user_facultad, user_id, conn
+            )
+            if matched_u or ext_emails:
+                destinatarios = [u["id"] for u in matched_u] + ext_emails
+                nombres = [f"{u['nombre']} ({u['email']})" for u in matched_u] + ext_emails
             else:
-                u_rows = conn.execute("SELECT id, email, nombre FROM usuarios WHERE activo = 1 LIMIT 8").fetchall()
+                rol_form = entidades.get("rol")
+                if not rol_form:
+                    if "docente" in t_low_form or "profe" in t_low_form:
+                        rol_form = "docente"
+                    elif "administrativo" in t_low_form:
+                        rol_form = "administrativo"
+                    elif any(w in t_low_form for w in ["jefe", "jefatura", "direcci"]):
+                        rol_form = "jefe"
+                    elif "auditor" in t_low_form:
+                        rol_form = "auditor"
 
-            destinatarios = [u["id"] for u in u_rows]
-            nombres = [f"{u['nombre']} ({u['email']})" for u in u_rows]
+                if rol_form or fac_form:
+                    q_f = "SELECT id, email, nombre FROM usuarios WHERE activo = 1"
+                    p_f = []
+                    if rol_form:
+                        q_f += " AND rol = ?"
+                        p_f.append(rol_form)
+                    if fac_form:
+                        q_f += " AND facultad LIKE ?"
+                        p_f.append(f"%{fac_form}%")
+                    q_f += f" ORDER BY {_prioridad_real_sql()}, id"
+                    u_rows = conn.execute(q_f, p_f).fetchall()
+                else:
+                    u_rows = conn.execute(
+                        f"SELECT id, email, nombre FROM usuarios WHERE activo = 1 ORDER BY {_prioridad_real_sql()}, id LIMIT 8"
+                    ).fetchall()
 
-        preguntas = [
-            {
-                "id": "p1",
-                "tipo": "opcion_multiple",
-                "pregunta": "¿Cuál es el plazo máximo según el D.S. 016-2024-JUS para reportar una brecha de seguridad a la Autoridad Nacional de Datos Personales?",
-                "opciones": ["24 horas", "48 horas", "72 horas", "5 días hábiles"],
-                "respuesta_correcta": "24 horas",
-                "control_iso": "A.3.11"
-            },
-            {
-                "id": "p2",
-                "tipo": "opcion_multiple",
-                "pregunta": "Bajo la norma ISO/IEC 27701:2025 y la Ley N° 29733, ¿qué derechos comprende la sigla ARCO?",
-                "opciones": [
-                    "Acceso, Rectificación, Cancelación y Oposición",
-                    "Autorización, Registro, Control y Operación",
-                    "Almacenamiento, Respaldo, Cifrado y Organización"
-                ],
-                "respuesta_correcta": "Acceso, Rectificación, Cancelación y Oposición",
-                "control_iso": "A.3.17"
-            },
-            {
-                "id": "p3",
-                "tipo": "escala",
-                "pregunta": "¿Qué tan preparado se considera para identificar intentos de phishing dirigidos a su correo institucional?",
-                "escala_min": 1,
-                "escala_max": 5,
-                "etiqueta_min": "Muy vulnerable",
-                "etiqueta_max": "Totalmente preparado",
-                "control_iso": "A.3.17"
-            }
-        ]
+                destinatarios = [u["id"] for u in u_rows]
+                nombres = [f"{u['nombre']} ({u['email']})" for u in u_rows]
+
+        from seed_catalog import QUESTION_BANK
+        preguntas = list(QUESTION_BANK)
+        try:
+            raw_q = await LLMService.chat_completion(
+                messages=[{
+                    "role": "user",
+                    "content": (
+                        f"Genera exactamente 3 preguntas de evaluación en español para el formulario '{titulo}' "
+                        f"(curso {curso_id}, ISO 27701 A.3.17 / A.3.11 / Ley 29733). "
+                        'Devuelve JSON {"preguntas": [{"id":"p1","tipo":"opcion_multiple","pregunta":"...","opciones":["...","...","..."],"respuesta_correcta":"...","control_iso":"A.3.17"}, ... , {"id":"p3","tipo":"escala","pregunta":"...","escala_min":1,"escala_max":5,"etiqueta_min":"Muy vulnerable","etiqueta_max":"Totalmente preparado","control_iso":"A.3.17"}]}.'
+                    ),
+                }],
+                json_mode=True,
+                temperature=0.2,
+            )
+            parsed_q = json.loads(raw_q)
+            gen_list = parsed_q.get("preguntas") if isinstance(parsed_q, dict) else None
+            if isinstance(gen_list, list) and len(gen_list) >= 3:
+                preguntas = gen_list
+        except Exception:
+            preguntas = list(QUESTION_BANK)
 
         payload = {
             "titulo": titulo,
@@ -359,23 +602,57 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
 
     # Caso Calendario / Recordatorio
     elif intent == "agendar_calendario" or any(w in last_text.lower() for w in ["calendario", "recordatorio", "calendar", "agendar", "agenda", "evento"]):
-        titulo = entidades.get("titulo_evento_o_form") or "Taller Obligatorio: Privacidad de Datos y Control A.3.17"
+        m_asunto = re.search(r"(?:asunto(?:\s+de)?|motivo(?:\s+de)?|sobre)\s+([^\.\n\?]{5,120})", last_text, re.IGNORECASE)
+        titulo_extraido = entidades.get("titulo_evento_o_form") or entidades.get("asunto_sugerido")
+        if not titulo_extraido and m_asunto:
+            titulo_extraido = m_asunto.group(1).strip().capitalize()
+        titulo = titulo_extraido or "Taller Obligatorio: Privacidad de Datos y Control A.3.17"
         fecha_inicio = entidades.get("fecha_evento") or (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT10:00:00")
         duracion = 60
-        asistentes = []
-        with get_db_connection() as conn:
-            u_sample = conn.execute("SELECT id, email, nombre FROM usuarios WHERE activo = 1 LIMIT 6").fetchall()
-            asistentes = [f"{u['nombre']} ({u['email']})" for u in u_sample]
-            asistentes_emails = [u["email"] for u in u_sample]
 
-        meet_link = f"https://meet.google.com/unsa-{uuid.uuid4().hex[:4]}-{uuid.uuid4().hex[:3]}"
+        fac_cal = _normalizar_facultad(entidades.get("facultad"), last_text)
+        rol_cal = entidades.get("rol")
+        with get_db_connection() as conn:
+            matched_u, ext_emails = _resolver_usuarios_especificos(
+                last_text, entidades, user_rol, user_facultad, user_id, conn
+            )
+            if matched_u or ext_emails:
+                asistentes = [f"{u['nombre']} ({u['email']})" for u in matched_u] + ext_emails
+                asistentes_emails = [u["email"] for u in matched_u] + ext_emails
+                descripcion_cal = (
+                    entidades.get("detalles_mensaje")
+                    or f"Reunión individual PIMS UNSA sobre seguimiento formativo: {titulo}."
+                )
+            elif rol_cal or fac_cal:
+                q_c = "SELECT id, email, nombre FROM usuarios WHERE activo = 1"
+                p_c = []
+                if rol_cal:
+                    q_c += " AND rol = ?"
+                    p_c.append(rol_cal)
+                if fac_cal:
+                    q_c += " AND facultad LIKE ?"
+                    p_c.append(f"%{fac_cal}%")
+                q_c += f" ORDER BY {_prioridad_real_sql()}, id LIMIT 25"
+                u_sample = conn.execute(q_c, p_c).fetchall()
+                asistentes = [f"{u['nombre']} ({u['email']})" for u in u_sample]
+                asistentes_emails = [u["email"] for u in u_sample]
+                descripcion_cal = f"Sesión formativa focalizada ({fac_cal or rol_cal}) sobre ISO/IEC 27701 y Ley N° 29733."
+            else:
+                u_sample = conn.execute(
+                    f"SELECT id, email, nombre FROM usuarios WHERE activo = 1 ORDER BY {_prioridad_real_sql()}, id LIMIT 6"
+                ).fetchall()
+                asistentes = [f"{u['nombre']} ({u['email']})" for u in u_sample]
+                asistentes_emails = [u["email"] for u in u_sample]
+                descripcion_cal = "Sesión práctica sobre gestión de incidentes y principio de seguridad de la Ley 29733."
+
+        meet_link = f"https://meet.jit.si/UNSA-PIMS-{uuid.uuid4().hex[:8]}"
         payload = {
             "titulo": titulo,
             "fecha_inicio": fecha_inicio,
             "duracion_minutos": duracion,
-            "descripcion": "Sesión práctica sobre gestión de incidentes y principio de seguridad de la Ley 29733.",
+            "descripcion": descripcion_cal,
             "asistentes": asistentes_emails,
-            "ubicacion": "Google Meet UNSA (Virtual)",
+            "ubicacion": "Sala Virtual PIMS UNSA (Jitsi Meet)",
             "enlace_reunion": meet_link,
             "preview": {
                 "tipo": "evento_calendario",
@@ -384,9 +661,9 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
                 "duracion": f"{duracion} minutos",
                 "asistentes": asistentes,
                 "total": len(asistentes),
-                "ubicacion": "Google Meet UNSA (Virtual)",
+                "ubicacion": "Sala Virtual PIMS UNSA (Jitsi Meet)",
                 "enlace_reunion": meet_link,
-                "recordatorio": "15 minutos antes por notificación push y correo"
+                "recordatorio": "15 minutos antes por notificación y calendario"
             }
         }
         accion_rec = registrar_accion_pendiente(conversacion_id, "agendar_calendario", payload)
@@ -396,50 +673,68 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
         }
 
     tipo_accion = entidades.get("tipo_accion")
-    es_correo = (tipo_accion == "correo") or any(w in last_text.lower() for w in ["correo", "mail", "envi", "notifica", "avisa", "escribe"])
+    es_correo = (tipo_accion == "correo") or any(w in last_text.lower() for w in ["correo", "mail", "envi", "notifica", "avisa", "escribe", "convocatoria", "campañ", "campan"])
 
-    # Caso 1: Envío de correo
+    # Caso 1: Envío de correo (individual, focalizado por eje Heatmap, o masivo por facultad/rol)
     if es_correo:
-        import re
-        email_mencionado = entidades.get("email_destinatario")
-        email_regex = re.findall(r'[\w\.-]+@[\w\.-]+\.\w+', last_text)
-        target_emails = [email_mencionado] if email_mencionado else email_regex
-
         user_ids = []
         nombres = []
+        campana_hm = _detectar_campana_heatmap(last_text)
+        fac_norm = _normalizar_facultad(entidades.get("facultad"), last_text)
+        asunto_custom = None
+        cuerpo_custom = None
 
-        with get_db_connection() as conn:
-            todos_users = conn.execute("SELECT id, nombre, email FROM usuarios").fetchall()
+        if campana_hm or entidades.get("heatmap_eje_id"):
+            from heatmap import EJES_RIESGO_PII, ROLE_COURSES
+            eje_id = entidades.get("heatmap_eje_id") or campana_hm[0]
+            eje_meta = EJES_RIESGO_PII.get(eje_id)
+            if eje_meta:
+                cursos_eje = set(eje_meta["cursos_asociados"])
+                with get_db_connection() as conn:
+                    u_q = f"SELECT id, nombre, email, rol, facultad FROM usuarios WHERE activo = 1 ORDER BY {_prioridad_real_sql()}, id"
+                    activos = conn.execute(u_q).fetchall()
+                    asig_rows = conn.execute(
+                        "SELECT user_id, formacion_id, estado FROM formacion_usuario WHERE periodo_anio = ?",
+                        (DEFAULT_PERIODO_ANIO,),
+                    ).fetchall()
+                estado_map = {(a["user_id"], a["formacion_id"]): a["estado"] for a in asig_rows}
+                for u in activos:
+                    if user_rol == "jefe" and user_facultad and u["facultad"] != user_facultad:
+                        continue
+                    req_eje = cursos_eje & ROLE_COURSES.get(u["rol"], set())
+                    if not req_eje:
+                        continue
+                    pend_o_venc = [
+                        cid for cid in sorted(req_eje)
+                        if estado_map.get((u["id"], cid)) != "completado"
+                    ]
+                    if pend_o_venc:
+                        user_ids.append(u["id"])
+                        nombres.append(f"{u['nombre']} ({u['email']} · {','.join(pend_o_venc)})")
 
-        # Extraer tokens del mensaje para coincidencia exacta con IDs de usuario (ej. "nuevo1", "admin", "juan.perez")
-        tokens_texto = set(re.findall(r'[\w\.-]+', last_text.lower()))
-        nombre_entidad = (entidades.get("nombre_destinatario") or "").strip().lower()
-        email_entidad = (entidades.get("email_destinatario") or "").strip().lower()
+                cursos_str = ", ".join(eje_meta["cursos_asociados"])
+                asunto_custom = f"🚨 Campaña Preventiva PIMS: {eje_meta['nombre']} ({eje_meta['control_iso']})"
+                cuerpo_custom = (
+                    f"Estimado/a miembro de la comunidad UNSA,\n\n"
+                    f"El Mapa de Calor de Riesgos PII ha priorizado una campaña focalizada en el eje:\n"
+                    f"• Eje de Riesgo: {eje_meta['nombre']} ({eje_meta['control_iso']} - {eje_meta['norma_ref']})\n"
+                    f"• Riesgo detectado: {eje_meta['descripcion']}\n"
+                    f"• Cursos asociados con brecha o vencimiento en su rol: {cursos_str}\n\n"
+                    f"Por favor regularice a la brevedad sus módulos pendientes en el LMS Moodle UNSA o responda la evaluación asignada.\n\n"
+                    f"Atentamente,\nOficina PIMS - Privacidad y Formación UNSA"
+                )
 
-        # 1.1 Coincidencia de usuarios individuales específicos (ID, Email o Nombre)
-        for u in todos_users:
-            u_id = u["id"].lower()
-            u_nom = u["nombre"].lower()
-            u_em = u["email"].lower()
+        if not user_ids and not (campana_hm or entidades.get("heatmap_eje_id")):
+            with get_db_connection() as conn:
+                matched_u, ext_emails = _resolver_usuarios_especificos(
+                    last_text, entidades, user_rol, user_facultad, user_id, conn
+                )
+            if matched_u or ext_emails:
+                user_ids = [u["id"] for u in matched_u] + ext_emails
+                nombres = [f"{u['nombre']} ({u['email']})" for u in matched_u] + ext_emails
 
-            id_coincide = (u_id in tokens_texto) or (nombre_entidad and u_id == nombre_entidad)
-            email_coincide = any(em in u_em for em in target_emails) or (email_entidad and email_entidad in u_em)
-            # Para nombre solo coincide si no es palabra genérica como "nuevo"
-            nom_coincide = (nombre_entidad and len(nombre_entidad) >= 4 and nombre_entidad not in ["nuevo", "nuevos", "usuario", "docente", "profesor"] and nombre_entidad in u_nom)
-
-            if id_coincide or email_coincide or nom_coincide:
-                if u["id"] not in user_ids:
-                    user_ids.append(u["id"])
-                    nombres.append(f"{u['nombre']} ({u['email']})")
-
-        # 1.2 Si se especificó un email que no está en la base de datos
-        if not user_ids and target_emails:
-            for em in target_emails:
-                user_ids.append(em)
-                nombres.append(em)
-
-        # 1.3 Solo si no se especificó un usuario individual, buscar grupos por filtros
-        if not user_ids:
+        # Solo si no fue campaña heatmap ni usuario individual, buscar grupos por filtros
+        if not user_ids and not (campana_hm or entidades.get("heatmap_eje_id")):
             filtros = {}
             if entidades.get("antiguedad_dias"):
                 filtros["antiguedad_dias"] = int(entidades["antiguedad_dias"])
@@ -452,15 +747,11 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
                 filtros["rol"] = "docente"
             elif "administrativo" in last_text.lower():
                 filtros["rol"] = "administrativo"
+            elif any(w in last_text.lower() for w in ["jefe", "jefatura", "direcci"]):
+                filtros["rol"] = "jefe"
 
-            if entidades.get("facultad"):
-                filtros["facultad"] = entidades["facultad"]
-            elif "ingenier" in last_text.lower():
-                filtros["facultad"] = "Ingeniería"
-            elif "medicina" in last_text.lower():
-                filtros["facultad"] = "Medicina"
-            elif "derecho" in last_text.lower():
-                filtros["facultad"] = "Derecho"
+            if fac_norm:
+                filtros["facultad"] = fac_norm
 
             lista_users = await MCPClient.call_tool("listar_usuarios", {
                 "filtros": filtros,
@@ -482,9 +773,36 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
                 if len(partes) > 1 and len(partes[1].strip()) > 5:
                     detalles = partes[1].strip()
 
-        asunto = entidades.get("asunto_sugerido") or "Convocatoria: Capacitación en Privacidad de Datos UNSA (Ley 29733 / ISO 27701)"
+        asunto = asunto_custom or entidades.get("asunto_sugerido")
+        if not asunto:
+            if fac_norm:
+                asunto = f"Convocatoria Formativa Urgente PIMS - {fac_norm} (ISO 27701 A.3.17)"
+            elif entidades.get("rol"):
+                asunto = f"Nivelación de Competencias PIMS - Estamento {entidades['rol']} (Ley 29733)"
+            else:
+                asunto = "Convocatoria: Capacitación en Privacidad de Datos UNSA (Ley 29733 / ISO 27701)"
 
-        if detalles:
+        if cuerpo_custom:
+            cuerpo = cuerpo_custom
+        elif len(user_ids) == 1 and nombres:
+            dest_label = nombres[0].split(" (")[0]
+            cuerpo = (
+                f"Estimado/a {dest_label},\n\n"
+                f"La Oficina de Protección de Datos Personales (PIMS UNSA) se comunica directamente con usted "
+                f"respecto a su estado formativo en Protección de Datos Personales (Ley N° 29733 e ISO/IEC 27701:2025 A.3.17).\n\n"
+                + (f"Detalle: {detalles}\n\n" if detalles else "Por favor revise sus cursos obligatorios pendientes o vencidos en el portal PIMS UNSA.\n\n")
+                + "Atentamente,\nOficina PIMS - Privacidad y Formación UNSA"
+            )
+        elif fac_norm:
+            cuerpo = (
+                f"Estimado(a) integrante de {fac_norm},\n\n"
+                f"En seguimiento al Radar de Cobertura y la Matriz de Brechas del ciclo {DEFAULT_PERIODO_ANIO}, "
+                f"se convoca con carácter prioritario al personal de **{fac_norm}** a regularizar sus módulos de "
+                f"Protección de Datos Personales (Ley N° 29733 Art. 38 y Control ISO/IEC 27701:2025 A.3.17).\n\n"
+                + (f"Indicaciones específicas: {detalles}\n\n" if detalles else "Plataforma disponible: Portal PIMS UNSA y LMS Moodle institucional.\n\n")
+                + "Atentamente,\nOficial de Protección de Datos (DPO) - PIMS UNSA"
+            )
+        elif detalles:
             cuerpo = (
                 f"Estimado(a) miembro de la comunidad UNSA,\n\n"
                 f"Por medio del presente recordatorio institucional, se le convoca a la actividad formativa "
@@ -519,18 +837,45 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
             "requires_approval": True
         }
 
-    # Caso 2: Inscripción masiva o grupal a cursos
+    # Caso 2: Inscripción individual (si menciona usuario concreto) o masiva/grupal a cursos
     else:
-        formacion_id = entidades.get("formacion_id") or "f001"
+        m_curso_ins = re.search(r"\bf00[1-5]\b", last_text.lower())
+        formacion_id = entidades.get("formacion_id") or (m_curso_ins.group(0) if m_curso_ins else "f001")
+        with get_db_connection() as conn:
+            matched_u, _ = _resolver_usuarios_especificos(
+                last_text, entidades, user_rol, user_facultad, user_id, conn
+            )
+            curso_row = conn.execute("SELECT titulo FROM formaciones WHERE id = ?", (formacion_id,)).fetchone()
+        curso_desc = f"{curso_row['titulo']} ({formacion_id})" if curso_row else formacion_id
+
+        if len(matched_u) == 1:
+            u_one = matched_u[0]
+            payload = {
+                "user_id": u_one["id"],
+                "formacion_id": formacion_id,
+                "preview": {
+                    "destinatarios": [f"{u_one['nombre']} ({u_one['email']})"],
+                    "total": 1,
+                    "curso": curso_desc,
+                    "accion": "Matrícula individual en LMS Moodle UNSA"
+                }
+            }
+            accion_rec = registrar_accion_pendiente(conversacion_id, "inscripcion_individual", payload)
+            return {
+                "pending_action": accion_rec,
+                "requires_approval": True
+            }
+
         filtros = {}
         if entidades.get("rol"):
             filtros["rol"] = entidades["rol"]
         elif "docente" in last_text.lower():
             filtros["rol"] = "docente"
-        if entidades.get("facultad"):
-            filtros["facultad"] = entidades["facultad"]
-        elif "ingenier" in last_text.lower():
-            filtros["facultad"] = "Ingeniería"
+        elif "administrativo" in last_text.lower():
+            filtros["rol"] = "administrativo"
+        fac_ins = _normalizar_facultad(entidades.get("facultad"), last_text)
+        if fac_ins:
+            filtros["facultad"] = fac_ins
 
         lista_users = await MCPClient.call_tool("listar_usuarios", {
             "filtros": filtros,
@@ -547,7 +892,7 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
             "preview": {
                 "destinatarios": nombres,
                 "total": len(nombres),
-                "curso": "Protección de Datos Personales - Ley 29733 (f001)",
+                "curso": curso_desc,
                 "accion": "Matrícula masiva en LMS Moodle UNSA"
             }
         }
@@ -638,16 +983,35 @@ async def node_generate_response(state: PIMSState) -> Dict[str, Any]:
         try:
             from brechas import calcular_matriz_brechas
             mb = calcular_matriz_brechas()
+            ev_hist_txt = "\n".join(
+                f"  * Ciclo {ev['anio']}: Cumplimiento {ev['cumplimiento_pct']}% | Gap {ev['gap_pct']}% | Vencidos: {ev['cursos_vencidos']} | Respuestas eval.: {ev['evaluaciones_respondidas']} (Eficacia: {ev.get('eficacia_evaluaciones_pct')}%)"
+                for ev in mb.get("evolucion_historica", [])
+            )
+            with get_db_connection() as conn:
+                reincidentes = conn.execute(
+                    """
+                    SELECT u.id, u.nombre, u.rol, a25.formacion_id
+                    FROM formacion_usuario a25
+                    JOIN formacion_usuario a26
+                      ON a25.user_id = a26.user_id AND a25.formacion_id = a26.formacion_id
+                    JOIN usuarios u ON u.id = a25.user_id
+                    WHERE a25.periodo_anio = 2025 AND a25.estado = 'vencido'
+                      AND a26.periodo_anio = 2026 AND a26.estado = 'vencido'
+                    """
+                ).fetchall()
+            reinc_txt = ", ".join(f"{r['nombre']} ({r['rol']}, {r['formacion_id']})" for r in reincidentes) or "Ninguno"
             prompt_context += (
                 f"\nInstrucción Prioritaria: El usuario solicita la Matriz de Brechas de Competencia por Rol (Skill Gap Analysis) "
                 f"según el Control A.3.17 y Cláusula 7.2 de ISO/IEC 27701:2025 y Ley 29733 (Art. 19 / D.S. 003-2013-JUS Art. 38).\n"
-                f"DATOS CUANTITATIVOS REALES DEL SISTEMA:\n"
+                f"DATOS CUANTITATIVOS REALES DEL SISTEMA (Ciclo 2026):\n"
                 f"- Tasa de Cumplimiento Institucional: {mb['kpis']['cumplimiento_global_pct']}%\n"
                 f"- Brecha Institucional Promedio (Skill Gap): {mb['kpis']['gap_promedio_pct']}%\n"
                 f"- Meta Normativa: {mb['kpis']['meta_institucional_pct']}%\n"
                 f"- Gaps Críticos: {mb['kpis']['brechas_criticas_conteo']}\n"
                 f"- Cursos Vencidos: {mb['kpis']['total_cursos_vencidos']}\n"
-                f"- Resumen por Estamento:\n"
+                f"- Reincidentes con curso vencido en 2025 y 2026: {reinc_txt}\n"
+                f"- Evolución Histórica (2024-2026):\n{ev_hist_txt}\n"
+                f"- Resumen por Estamento (2026):\n"
             )
             for r in mb["roles"]:
                 prompt_context += f"  * {r['nombre_rol']}: Cumplimiento {r['cumplimiento_pct']}% | Gap: {r['gap_pct']}% | Severidad: {r['severidad'].upper()} (Completados: {r['completados']}, Pendientes: {r['pendientes']}, Vencidos: {r['vencidos']}, Sin Asignar: {r['sin_asignar']})\n"
@@ -802,7 +1166,7 @@ def route_from_classify(state: PIMSState) -> str:
         return "human_approval"
     elif intent == "fuera_de_alcance":
         return "derive_response"
-    elif intent in ("accion_masiva", "formulario_capacitacion", "agendar_calendario"):
+    elif intent in ("accion_masiva", "accion_individual", "formulario_capacitacion", "agendar_calendario"):
         return "prepare_action"
     elif intent in ("consulta_normativa", "analisis_brechas", "mapa_calor_riesgos", "radar_cobertura"):
         return "rag_search"

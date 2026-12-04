@@ -15,6 +15,12 @@ DB_PATH = Path(os.getenv("DB_PATH", str(BASE_DIR / "agente.db"))).resolve()
 CHROMA_PATH = Path(os.getenv("CHROMA_PATH", str(BASE_DIR / "chroma_db"))).resolve()
 EVIDENCIAS_PATH = Path(os.getenv("EVIDENCIAS_PATH", str(BASE_DIR / "evidencias"))).resolve()
 KNOWLEDGE_BASE_PATH = BASE_DIR.parent / "knowledge_base"
+PLANTILLAS_BASE_PATH = KNOWLEDGE_BASE_PATH / "plantillas_base"
+
+# Modo de operación y URLs públicas
+AGENT_MODE = os.getenv("AGENT_MODE", "standalone").strip().lower()  # standalone | orchestrator
+PUBLIC_FORMS_BASE_URL = os.getenv("PUBLIC_FORMS_BASE_URL", "http://localhost:5173").rstrip("/")
+DEFAULT_PERIODO_ANIO = int(os.getenv("DEFAULT_PERIODO_ANIO", "2026"))
 
 # JWT y Seguridad
 JWT_SECRET = os.getenv("JWT_SECRET", "unsa_pims_secret_key_demo_2025_academico")

@@ -4,8 +4,19 @@ import logging
 from datetime import datetime
 from typing import Dict, Any, Optional
 
+from config import KNOWLEDGE_BASE_PATH, PUBLIC_FORMS_BASE_URL
 from db import get_db_connection, registrar_audit
 from mcp_client import MCPClient
+
+
+def _cargar_plantilla_correo(nombre_archivo: str, fallback: str) -> str:
+    ruta = KNOWLEDGE_BASE_PATH / "plantillas" / "correos" / nombre_archivo
+    if ruta.exists():
+        try:
+            return ruta.read_text(encoding="utf-8")
+        except Exception:
+            pass
+    return fallback
 
 logger = logging.getLogger("actions")
 
@@ -183,11 +194,18 @@ async def ejecutar_accion_preparada(action_record: Dict[str, Any], user_id: str 
                 "mensaje": f"⚠️ Error al enviar correo: {res.get('message', 'No se pudo completar el envío')}."
             }
         enviados = res.get("enviados", 0)
+        fisico_enviados = res.get("fisico_enviados", 0)
+        fisico_errores = res.get("fisico_errores", []) or []
+        msg = f"✅ Correo registrado en auditoría para {enviados} destinatarios (Lote: {res.get('lote_id', 'N/A')})."
+        if fisico_enviados > 0:
+            msg += f" Entrega física SMTP/API confirmada a {fisico_enviados} bandeja(s)."
+        if fisico_errores:
+            msg += f" ⚠️ Sin entrega física en {len(fisico_errores)} cuenta(s): {fisico_errores[0]}"
         return {
             "tipo": tipo,
             "status": "completado" if enviados > 0 else "fallido",
             "detalles": res,
-            "mensaje": f"✅ Correo enviado exitosamente a {enviados} destinatarios. ID de lote: {res.get('lote_id', 'N/A')}."
+            "mensaje": msg,
         }
 
     elif tipo == "inscripcion_masiva":
@@ -229,11 +247,18 @@ async def ejecutar_accion_preparada(action_record: Dict[str, Any], user_id: str 
         uid = payload.get("user_id")
         fid = payload.get("formacion_id")
         res = await MCPClient.call_tool("generar_certificado", {"user_id": uid, "formacion_id": fid})
+        if res.get("status") == "error":
+            return {
+                "tipo": tipo,
+                "status": "error",
+                "detalles": res,
+                "mensaje": f"⚠️ {res.get('message', 'No se pudo emitir el certificado.')}",
+            }
         return {
             "tipo": tipo,
             "status": "completado",
             "detalles": res,
-            "mensaje": f"✅ Certificado generado y evidencia guardada en MCP Evidencias: {res.get('certificado_url')}."
+            "mensaje": f"✅ Certificado PDF emitido y auditado con SHA-256: [Descargar Certificado PDF]({res.get('download_url')})."
         }
 
     elif tipo == "formulario_capacitacion":
@@ -242,47 +267,77 @@ async def ejecutar_accion_preparada(action_record: Dict[str, Any], user_id: str 
         curso_id = payload.get("curso_id", "f003")
         preguntas = payload.get("preguntas", [])
         destinatarios = payload.get("destinatarios", [])
-        
+        incidente_origen_id = payload.get("incidente_origen_id")
+
         res_form = await MCPClient.call_tool("crear_formulario_capacitacion", {
             "titulo": titulo,
             "descripcion": descripcion,
             "curso_id": curso_id,
             "preguntas": preguntas,
             "destinatarios": destinatarios,
-            "solicitante_id": user_id
+            "solicitante_id": user_id,
+            "incidente_origen_id": incidente_origen_id,
         })
 
-        # Despachar notificación masiva por correo si hay destinatarios
+        # Despachar notificación personalizada con token único por persona
         enviados = 0
+        fisico_form = 0
+        fisico_err_form = []
+        invitaciones = res_form.get("invitaciones", [])
         if destinatarios and len(destinatarios) > 0:
-            link = res_form.get("enlace_formulario", "https://forms.pims.unsa.edu.pe")
-            cuerpo_correo = (
-                f"Estimado miembro de la comunidad UNSA,\n\n"
-                f"Se le ha convocado a responder el siguiente formulario formativo de toma de conciencia en privacidad:\n"
-                f"📌 {titulo}\n\n"
-                f"Acceda y complete el formulario en el siguiente enlace institucional:\n"
-                f"{link}\n\n"
-                f"Oficina de Protección de Datos Personales (PIMS UNSA) - ISO/IEC 27701:2025"
+            plantilla = _cargar_plantilla_correo(
+                "invitacion_formulario.txt",
+                "Estimado/a {nombre},\n\nAcceda a su evaluación '{titulo}' ({curso_id}):\n{enlace_evaluacion}\n\nPIMS UNSA",
+            )
+            cuerpos_personalizados = {}
+            for inv in invitaciones:
+                cuerpo_u = plantilla.format(
+                    nombre=inv["nombre"],
+                    titulo=titulo,
+                    curso_id=curso_id,
+                    enlace_evaluacion=inv["url_personalizada"],
+                )
+                cuerpos_personalizados[inv["user_id"]] = cuerpo_u
+                cuerpos_personalizados[inv["email"]] = cuerpo_u
+
+            link_base = res_form.get("enlace_formulario", f"{PUBLIC_FORMS_BASE_URL}/evaluacion/{res_form.get('form_id')}")
+            cuerpo_generico = plantilla.format(
+                nombre="miembro de la comunidad UNSA",
+                titulo=titulo,
+                curso_id=curso_id,
+                enlace_evaluacion=link_base,
             )
             res_correo = await MCPClient.call_tool("enviar_correo_masivo", {
                 "user_ids": destinatarios,
                 "asunto": f"📋 Convocatoria: {titulo}",
-                "cuerpo": cuerpo_correo,
-                "remitente_id": user_id
+                "cuerpo": cuerpo_generico,
+                "remitente_id": user_id,
+                "cuerpos_personalizados": cuerpos_personalizados,
             })
             enviados = res_correo.get("enviados", 0)
+            fisico_form = res_correo.get("fisico_enviados", 0)
+            fisico_err_form = res_correo.get("fisico_errores", []) or []
+
+        msg_form = (
+            f"✅ Formulario '{titulo}' creado (`{res_form.get('form_id')}`) y despachado con enlaces nominales únicos "
+            f"a {enviados} destinatarios. Enlace base: {res_form.get('enlace_formulario')}."
+        )
+        if fisico_form > 0:
+            msg_form += f" Entrega física SMTP confirmada a {fisico_form} bandeja(s)."
+        if fisico_err_form:
+            msg_form += f" ⚠️ Sin entrega física en {len(fisico_err_form)} cuenta(s): {fisico_err_form[0]}"
 
         return {
             "tipo": tipo,
             "status": "completado",
             "detalles": res_form,
             "enviados": enviados,
-            "mensaje": f"✅ Formulario '{titulo}' creado y despachado por correo a {len(destinatarios)} destinatarios ({res_form.get('enlace_formulario')})."
+            "mensaje": msg_form,
         }
 
     elif tipo == "agendar_calendario":
         titulo = payload.get("titulo", "Capacitación en Privacidad ISO 27701")
-        fecha_inicio = payload.get("fecha_inicio", "2026-10-26T10:00:00")
+        fecha_inicio = payload.get("fecha_inicio", "2026-12-10T10:00:00")
         duracion_minutos = payload.get("duracion_minutos", 60)
         descripcion = payload.get("descripcion", "Sesión de sensibilización obligatoria sobre protección de datos")
         asistentes = payload.get("asistentes", [])
@@ -300,14 +355,59 @@ async def ejecutar_accion_preparada(action_record: Dict[str, Any], user_id: str 
             "solicitante_id": user_id
         })
 
+        if asistentes:
+            plantilla_cal = _cargar_plantilla_correo(
+                "invitacion_evento_calendario.txt",
+                "Estimado/a {nombre},\n\nEvento: {titulo}\nFecha: {fecha_inicio}\nEnlace: {enlace_reunion}\nCalendario .ics: {enlace_ics}\nAsistencia: {enlace_asistencia}",
+            )
+            ics_url = res_cal.get("ics_download_url", "")
+            cuerpos_cal = {}
+            for att in res_cal.get("asistencias_links", []):
+                c_u = plantilla_cal.format(
+                    nombre=att["nombre"],
+                    titulo=titulo,
+                    fecha_inicio=fecha_inicio,
+                    duracion_minutos=duracion_minutos,
+                    ubicacion=ubicacion,
+                    enlace_reunion=res_cal.get("enlace_reunion", ""),
+                    enlace_asistencia=att["url_asistencia"],
+                    enlace_ics=ics_url,
+                )
+                cuerpos_cal[att["user_id"]] = c_u
+                cuerpos_cal[att["email"]] = c_u
+
+            cuerpo_gen_cal = plantilla_cal.format(
+                nombre="miembro de la comunidad UNSA",
+                titulo=titulo,
+                fecha_inicio=fecha_inicio,
+                duracion_minutos=duracion_minutos,
+                ubicacion=ubicacion,
+                enlace_reunion=res_cal.get("enlace_reunion", ""),
+                enlace_asistencia=f"/eventos/calendario/{res_cal.get('evento_id')}",
+                enlace_ics=ics_url,
+            )
+            await MCPClient.call_tool("enviar_correo_masivo", {
+                "user_ids": asistentes,
+                "asunto": f"📅 Invitación: {titulo} ({fecha_inicio[:10]})",
+                "cuerpo": cuerpo_gen_cal,
+                "remitente_id": user_id,
+                "cuerpos_personalizados": cuerpos_cal,
+            })
+
         return {
             "tipo": tipo,
             "status": "completado",
             "detalles": res_cal,
-            "mensaje": f"📅 Evento '{titulo}' agendado en el calendario para {fecha_inicio}. Enlace: {res_cal.get('enlace_reunion')} ({len(asistentes)} invitados)."
+            "mensaje": (
+                f"📅 Evento **'{titulo}'** agendado para `{fecha_inicio}`.\n"
+                f"- **Sala virtual funcional (Jitsi):** [Unirse a la sesión]({res_cal.get('enlace_reunion')})\n"
+                f"- **Agendar en 1 clic:** [Google Calendar]({res_cal.get('google_calendar_url')}) | "
+                f"[Outlook Calendar]({res_cal.get('outlook_calendar_url')}) | "
+                f"[Descargar .ics]({res_cal.get('ics_download_url')}) ({len(asistentes)} invitados)."
+            )
         }
-        return {
-            "tipo": tipo,
-            "status": "error",
-            "mensaje": f"Tipo de acción desconocido: {tipo}"
-        }
+    return {
+        "tipo": tipo,
+        "status": "error",
+        "mensaje": f"Tipo de acción desconocido: {tipo}"
+    }

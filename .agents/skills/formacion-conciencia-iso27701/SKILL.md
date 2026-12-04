@@ -195,13 +195,28 @@ Ubicación del código fuente: [`backend/mcp_server.py`](file:///c:/Users/dhuam/
 ---
 
 ### Tool 11: `generar_certificado`
-- **Propósito:** Emitir un certificado digital de competencia y registrar la evidencia documental con hash SHA-256.
-- **Firma:** `generar_certificado(user_id: str, formacion_id: str) -> dict`
+- **Propósito:** Emitir un certificado PDF real de competencia (`fpdf2`) y registrar la evidencia documental con hash SHA-256.
+- **Firma:** `generar_certificado(user_id: str, formacion_id: str, anio: Optional[int] = None) -> dict`
 - **Parámetros:**
   - `user_id` *(str, requerido)*: Identificador del usuario que completó la formación.
   - `formacion_id` *(str, requerido)*: Código del curso aprobado (`f001`–`f005`).
-- **Retorno:** `certificado_url`, `usuario`, `curso`, `control_iso`, `evidencia`.
+- **Retorno:** `certificado_url`, `download_url`, `usuario`, `curso`, `control_iso`, `evidencia`.
 - **Control ISO:** Cláusula 7.2 (información documentada de competencia) y Control A.3.17.
+
+---
+
+### Tool 12: `exportar_documento_pims`
+- **Propósito:** Rellenar y exportar documentos oficiales PIMS desde SQLite real: `plan_capacitacion` (`09_Plan_de_capacitacion_y_concienciacion_ES.docx`), `informe_brechas` (PDF) y `registro_formulario` (`REG-PIMS-7.2-02` PDF).
+- **Firma:** `exportar_documento_pims(tipo_documento: str = "plan_capacitacion", anio: Optional[int] = None, referencia_id: Optional[str] = None, solicitante_id: str = "admin") -> dict`
+- **Control ISO:** Cláusula 7.2, Cláusula 7.3 y Control A.3.17.
+
+---
+
+### Endpoints de Integración JSON Multiagente (`/integracion/*`):
+- **`POST /integracion/evento-pims`**: Recibe eventos sin PII (desde G8 Incidentes, Auditorías o Riesgos) y devuelve plan de capacitación + formulario borrador.
+- **`GET /integracion/indicadores?anio=2026`**: Exporta KPIs consolidados para Indicadores y Minutas de Dirección.
+- **`GET /integracion/soa/a3-17?anio=2026`**: Exporta estado del control A.7.2.2 / A.3.17 para la Declaración de Aplicabilidad (SoA).
+- **`GET /integracion/plan-capacitacion/descargar?anio=2026`**: Descarga directa del DOCX `Plan_de_capacitacion_y_concienciacion_ES.docx` relleno con data real.
 
 ---
 

@@ -1,0 +1,13 @@
+Estimado/a {nombre},
+
+La Oficina de Protección de Datos Personales (PIMS UNSA) le convoca a completar su evaluación diagnóstica y de toma de conciencia:
+
+Evaluación: {titulo}
+Curso asociado: {curso_id}
+Marco normativo: ISO/IEC 27701:2025 (Cláusulas 7.2, 7.3 y Control A.3.17) y Ley N° 29733 Art. 38
+
+Acceda mediante su enlace nominal personalizado (uso único e intransferible):
+{enlace_evaluacion}
+
+Atentamente,
+Oficial de Protección de Datos (DPO) - PIMS UNSA

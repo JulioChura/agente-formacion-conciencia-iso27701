@@ -46,8 +46,8 @@ if _skill_md_vivo:
 
 INTENT_CLASSIFICATION_PROMPT = """Analiza el mensaje del usuario con total comprensión de lenguaje natural y clasifícalo en exactamente UNO de los siguientes intents:
 
-1. 'consulta_estado': Pregunta por su propio avance formativo, cursos pendientes, módulos vencidos o certificados obtenidos.
-   Ejemplos: "¿Qué cursos tengo pendientes?", "¿Qué me falta?", "¿Cuándo vence mi capacitación?", "mi estado formativo".
+1. 'consulta_estado': Pregunta por avance formativo, perfil de capacitación, cursos pendientes, módulos vencidos o certificados (ya sea propio o de un usuario específico consultado por un jefe/admin/auditor).
+   Ejemplos: "¿Qué cursos tengo pendientes?", "¿Qué me falta?", "mi estado formativo", "¿Qué cursos pendientes tiene jchuraaca@unsa.edu.pe?", "consulta el perfil de juliochura68".
 
 2. 'consulta_normativa': Preguntas sobre la Ley N° 29733, reglamento D.S. 003-2013-JUS, norma ISO/IEC 27701:2025 (Control A.3.17, Cláusulas 7.2 y 7.3), derechos ARCO, brechas de seguridad o principios de privacidad.
    Ejemplos: "¿Qué dice la Ley 29733 sobre el consentimiento?", "explícame el control A.3.17", "¿qué sanciones hay por fuga de datos?".
@@ -87,7 +87,7 @@ Responde ÚNICAMENTE un objeto JSON válido con esta estructura:
     "tipo_accion": "correo" | "inscripcion" | "formulario" | "calendario" | null,
     "email_destinatario": "<correo_si_se_menciono_o_null>",
     "nombre_destinatario": "<nombre, apodo o identificador de usuario si se mencionó, ej. 'julio', 'nuevo1', 'maria.lopez' o null>",
-    "rol": "docente" | "administrativo" | "estudiante" | null,
+    "rol": "docente" | "administrativo" | "jefe" | "admin" | "auditor" | null,
     "facultad": "<facultad_mencionada_o_null>",
     "antiguedad_dias": 30 si dijo 'a los nuevos'/'ingresantes'/'recientes' (pero null si se refirió a un usuario puntual como 'nuevo1'),
     "asunto_sugerido": "<asunto_apropiado_o_null>",

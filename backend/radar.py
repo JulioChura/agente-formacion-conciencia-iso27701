@@ -5,6 +5,7 @@ import math
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
+from config import DEFAULT_PERIODO_ANIO
 from db import get_db_connection, registrar_audit
 from llm_service import LLMService
 
@@ -56,31 +57,44 @@ ESTAMENTOS_UNSA = {
 }
 
 META_COBERTURA_INSTITUCIONAL = 90.0  # Meta del PIMS UNSA (> 90% para certificación)
+META_EFICACIA_INSTITUCIONAL = 80.0   # Meta de aprobación efectiva (Cláusula 7.2)
 
 
-def calcular_radar_cobertura(estamento_filtro: Optional[str] = None, facultad_filtro: Optional[str] = None) -> Dict[str, Any]:
+def calcular_radar_cobertura(
+    estamento_filtro: Optional[str] = None,
+    facultad_filtro: Optional[str] = None,
+    anio: Optional[int] = None,
+    incluir_evolucion: bool = True
+) -> Dict[str, Any]:
     """
     Calcula matemáticamente las dimensiones del Gráfico de Radar de Cobertura
     por Estamento Universitario, cruzando el padrón activo en SQLite con las
     asignaciones y completitudes de cursos formativos de privacidad.
     """
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
-        # 1. Padrón de usuarios
+        # 1. Padrón de usuarios vigentes en el periodo
         query_users = "SELECT id, nombre, email, rol, facultad, departamento, created_at FROM usuarios WHERE activo = 1"
         params_u = []
         if facultad_filtro and facultad_filtro != "todas":
             query_users += " AND facultad = ?"
             params_u.append(facultad_filtro)
         usuarios_todos = conn.execute(query_users, params_u).fetchall()
+        usuarios_todos = [
+            u for u in usuarios_todos
+            if str(u.get("created_at") or "")[:4] <= str(periodo)
+        ]
 
-        # 2. Asignaciones de formación
+        # 2. Asignaciones de formación del periodo
         asignaciones_raw = conn.execute(
             """
             SELECT fu.id, fu.user_id, fu.formacion_id, fu.estado, fu.fecha_asignacion, fu.fecha_completado,
                    f.titulo, f.control_iso
             FROM formacion_usuario fu
             JOIN formaciones f ON fu.formacion_id = f.id
-            """
+            WHERE fu.periodo_anio = ?
+            """,
+            (periodo,)
         ).fetchall()
 
     # Mapeo de asignaciones por usuario
@@ -172,15 +186,20 @@ def calcular_radar_cobertura(estamento_filtro: Optional[str] = None, facultad_fi
         cob_ley = round((usuarios_con_ley29733 / padron_total) * 100, 1)
         cob_iso = round((usuarios_con_iso27701 / padron_total) * 100, 1)
 
-        gap_pct = max(0.0, round(META_COBERTURA_INSTITUCIONAL - cobertura_pct, 1))
+        gap_cob = max(0.0, round(META_COBERTURA_INSTITUCIONAL - cobertura_pct, 1))
+        gap_efi = max(0.0, round(META_EFICACIA_INSTITUCIONAL - eficacia_pct, 1))
+        gap_pct = round(max(gap_cob, gap_efi), 1)
 
-        if cobertura_pct >= 90.0:
+        if cobertura_pct >= 90.0 and eficacia_pct >= META_EFICACIA_INSTITUCIONAL:
             severidad = "optimo"
             estado_radar = "Excelente"
-        elif cobertura_pct >= 65.0:
+        elif cobertura_pct >= 90.0 and eficacia_pct < META_EFICACIA_INSTITUCIONAL:
+            severidad = "moderado"
+            estado_radar = "Baja Eficacia"
+        elif cobertura_pct >= 65.0 and eficacia_pct >= 60.0:
             severidad = "moderado"
             estado_radar = "Aceptable"
-        elif cobertura_pct >= 40.0:
+        elif cobertura_pct >= 40.0 or eficacia_pct >= 40.0:
             severidad = "alerta"
             estado_radar = "En Alerta"
         else:
@@ -303,7 +322,35 @@ def calcular_radar_cobertura(estamento_filtro: Optional[str] = None, facultad_fi
             "angulo_deg": round(math.degrees(angulo), 1)
         })
 
+    evolucion = []
+    if incluir_evolucion:
+        for y in (2024, 2025, 2026):
+            if y == periodo:
+                evolucion.append({
+                    "anio": y,
+                    "cobertura_global_pct": cobertura_global_pct,
+                    "eficacia_global_pct": eficacia_global_pct,
+                    "personal_auditado": total_usuarios_institucionales,
+                })
+            else:
+                r_prev = calcular_radar_cobertura(
+                    estamento_filtro=estamento_filtro,
+                    facultad_filtro=facultad_filtro,
+                    anio=y,
+                    incluir_evolucion=False,
+                )
+                rk_prev = r_prev["kpis"]
+                evolucion.append({
+                    "anio": y,
+                    "cobertura_global_pct": rk_prev["cobertura_global_pct"],
+                    "eficacia_global_pct": rk_prev["eficacia_global_pct"],
+                    "personal_auditado": rk_prev["total_personal_auditado"],
+                })
+
     return {
+        "periodo_anio": periodo,
+        "ciclo_vigente": DEFAULT_PERIODO_ANIO,
+        "es_ciclo_historico": periodo < DEFAULT_PERIODO_ANIO,
         "kpis": {
             "cobertura_global_pct": cobertura_global_pct,
             "eficacia_global_pct": eficacia_global_pct,
@@ -316,6 +363,7 @@ def calcular_radar_cobertura(estamento_filtro: Optional[str] = None, facultad_fi
         },
         "estamentos": estamentos_metricas,
         "facultades": radar_facultades,
+        "evolucion_historica": evolucion,
         "radar_chart": {
             "vertices": vertices_radar,
             "centro": {"x": 150, "y": 150},
@@ -334,21 +382,25 @@ async def obtener_o_generar_diagnostico_ia_radar(
     estamento_filtro: Optional[str] = None,
     facultad_filtro: Optional[str] = None,
     force_refresh: bool = False,
-    solicitante_id: str = "admin"
+    solicitante_id: str = "admin",
+    anio: Optional[int] = None
 ) -> Dict[str, Any]:
     """
     Obtiene el diagnóstico de cobertura formativa multiaxial generado
     con el Copiloto IA (Agente #8) y lo persiste en 'evaluaciones_control'.
     """
-    radar_data = calcular_radar_cobertura(estamento_filtro, facultad_filtro)
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
+    radar_data = calcular_radar_cobertura(estamento_filtro, facultad_filtro, anio=periodo)
 
     with get_db_connection() as conn:
         ultima = conn.execute(
             """
             SELECT * FROM evaluaciones_control
             WHERE nombre_caso = 'Radar de Cobertura Formativa ISO 27701'
+              AND periodo_anio = ?
             ORDER BY created_at DESC LIMIT 1
-            """
+            """,
+            (periodo,)
         ).fetchone()
 
     if ultima and not force_refresh:
@@ -470,15 +522,16 @@ async def obtener_o_generar_diagnostico_ia_radar(
             conn.execute(
                 """
                 INSERT INTO evaluaciones_control (
-                    id, solicitante_id, nombre_caso, alcance_json, resultado_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    id, solicitante_id, nombre_caso, alcance_json, resultado_json, periodo_anio, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     eval_id,
                     solicitante_id,
                     "Radar de Cobertura Formativa ISO 27701",
-                    json.dumps({"kpis": kpis, "estamentos": [e["codigo"] for e in radar_data["estamentos"]]}, ensure_ascii=False),
+                    json.dumps({"periodo_anio": periodo, "kpis": kpis, "estamentos": [e["codigo"] for e in radar_data["estamentos"]]}, ensure_ascii=False),
                     json.dumps(dictamen_ia, ensure_ascii=False),
+                    periodo,
                     now_str
                 )
             )

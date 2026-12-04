@@ -1,7 +1,7 @@
 import hashlib
 import json
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from brechas import REQUISITOS_ROL_ISO
 from seed_catalog import AUDIT_ACTIONS, EVENT_SPECS, QUESTION_BANK
@@ -85,6 +85,34 @@ def build_emails(users, assignment_rows, now, rnd):
 
     batches = [
         {
+            "lote_id": "lote_2024_001",
+            "asunto": "Lanzamiento Programa Anual de Privacidad PIMS 2024",
+            "cuerpo": "Estimado/a {nombre}, iniciamos el ciclo 2024 de capacitación obligatoria bajo la Ley N° 29733 y Control A.3.17.",
+            "recipients": [u for u in users if u["activo"] == 1 and u["created_at"].year <= 2024][:8],
+            "sent_at": datetime(2024, 4, 15, 9, 0, 0),
+        },
+        {
+            "lote_id": "lote_2024_002",
+            "asunto": "Recordatorio anual de concienciación en protección de datos 2024",
+            "cuerpo": "Estimado/a {nombre}, complete la evaluación de concienciación del ciclo 2024 en el portal PIMS UNSA.",
+            "recipients": [u for u in users if u["activo"] == 1 and u["created_at"].year <= 2024][8:16],
+            "sent_at": datetime(2024, 9, 18, 10, 0, 0),
+        },
+        {
+            "lote_id": "lote_2025_001",
+            "asunto": "Actualización D.S. 016-2024-JUS: Reporte de brechas 24h (2025)",
+            "cuerpo": "Estimado/a {nombre}, revise la directiva de notificación en 24h y complete el curso f004 del ciclo 2025.",
+            "recipients": [u for u in users if u["activo"] == 1 and u["created_at"].year <= 2025][:8],
+            "sent_at": datetime(2025, 3, 18, 9, 0, 0),
+        },
+        {
+            "lote_id": "lote_2025_002",
+            "asunto": "Campaña Post-Incidente INC-2025-003: Custodia de Actas PII",
+            "cuerpo": "Estimado/a {nombre}, tras las lecciones aprendidas de INC-2025-003, se habilitó el refuerzo de concienciación.",
+            "recipients": [u for u in users if u["activo"] == 1 and u["created_at"].year <= 2025][8:16],
+            "sent_at": datetime(2025, 8, 23, 11, 0, 0),
+        },
+        {
             "lote_id": "lote_2026_001",
             "asunto": "Convocatoria: Capacitación obligatoria Ley N° 29733",
             "cuerpo": "Estimado/a {nombre}, le recordamos que tiene pendiente la capacitación obligatoria sobre la Ley N° 29733. Conforme al Control A.3.17 de ISO/IEC 27701:2025, complete el curso en el LMS UNSA antes de la fecha de vencimiento.",
@@ -145,6 +173,7 @@ def build_emails(users, assignment_rows, now, rnd):
                 "cuerpo": body,
                 "enviado_at": _fmt(sent_at),
                 "hash_sha256": _sha("MAIL|" + batch["lote_id"] + "|" + user["email"] + "|" + batch["asunto"] + "|" + _fmt(sent_at)),
+                "periodo_anio": sent_at.year,
             })
     return email_rows
 
@@ -248,6 +277,74 @@ def build_forms(users, now):
     new_emails = [user["email"] for user in active_users if user["created_at"] > now - timedelta(days=30)][:10]
 
     forms = [
+        # --- CICLO 2024 (Histórico cerrado) ---
+        {
+            "id": "gform_2024_001",
+            "titulo": "Diagnóstico Inicial de Privacidad PIMS 2024",
+            "descripcion": "Evaluación línea base sobre Ley N° 29733 y confidencialidad académica (Ciclo 2024).",
+            "curso_id": "f001",
+            "preguntas": QUESTION_BANK[:4],
+            "destinatarios": docente_emails[:15] + admin_emails[:10],
+            "estado": "cerrado",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2024,
+            "created_at": datetime(2024, 5, 14, 10, 0, 0),
+        },
+        {
+            "id": "gform_2024_002",
+            "titulo": "Evaluación de Phishing y Custodia de Datos 2024",
+            "descripcion": "Cuestionario anual de concienciación en seguridad y privacidad (Ciclo 2024).",
+            "curso_id": "f003",
+            "preguntas": QUESTION_BANK[1:5],
+            "destinatarios": docente_emails[:12] + admin_emails[:12],
+            "estado": "cerrado",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2024,
+            "created_at": datetime(2024, 9, 20, 11, 0, 0),
+        },
+        # --- CICLO 2025 (Histórico cerrado) ---
+        {
+            "id": "gform_2025_001",
+            "titulo": "Evaluación Anual Ley N° 29733 e ISO 27701 (2025)",
+            "descripcion": "Verificación anual de competencias en protección de datos personales (Ciclo 2025).",
+            "curso_id": "f001",
+            "preguntas": list(QUESTION_BANK),
+            "destinatarios": docente_emails[:18] + admin_emails[:14],
+            "estado": "cerrado",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2025,
+            "created_at": datetime(2025, 4, 18, 9, 30, 0),
+        },
+        {
+            "id": "gform_2025_002",
+            "titulo": "Simulacro de Phishing y Fuga en Investigación 2025",
+            "descripcion": "Evaluación post-incidente sobre resguardo de actas y archivos con PII (INC-2025-003).",
+            "curso_id": "f003",
+            "preguntas": QUESTION_BANK[2:5] + [QUESTION_BANK[0]],
+            "destinatarios": docente_emails[:16] + admin_emails[:10],
+            "estado": "cerrado",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": "INC-2025-003",
+            "periodo_anio": 2025,
+            "created_at": datetime(2025, 8, 22, 15, 0, 0),
+        },
+        {
+            "id": "gform_2025_003",
+            "titulo": "Evaluación de Derechos ARCO 2025 - Ventanilla",
+            "descripcion": "Validación de plazos de atención ARCO conforme al D.S. 003-2013-JUS.",
+            "curso_id": "f005",
+            "preguntas": [QUESTION_BANK[1], QUESTION_BANK[3], QUESTION_BANK[4]],
+            "destinatarios": admin_emails[:15],
+            "estado": "cerrado",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2025,
+            "created_at": datetime(2025, 11, 5, 10, 0, 0),
+        },
+        # --- CICLO 2026 (Operación actual) ---
         {
             "id": "gform_demo_001",
             "titulo": "Diagnóstico de concienciación en privacidad 2026-I",
@@ -256,6 +353,9 @@ def build_forms(users, now):
             "preguntas": list(QUESTION_BANK),
             "destinatarios": docente_emails + admin_emails[:10],
             "estado": "activo",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2026,
             "created_at": now - timedelta(days=12),
         },
         {
@@ -266,16 +366,22 @@ def build_forms(users, now):
             "preguntas": QUESTION_BANK[:4],
             "destinatarios": new_emails,
             "estado": "activo",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2026,
             "created_at": now - timedelta(days=8),
         },
         {
             "id": "gform_demo_003",
-            "titulo": "Simulacro de identificación de phishing",
-            "descripcion": "Autoevaluación práctica para reconocer correos fraudulentos y proteger credenciales.",
-            "curso_id": "f003",
+            "titulo": "Simulacro de identificación de phishing y reporte 24h",
+            "descripcion": "Autoevaluación práctica para reconocer correos fraudulentos y activar el reporte de brechas en 24h (INC-2026-008).",
+            "curso_id": "f004",
             "preguntas": QUESTION_BANK[2:5] + [QUESTION_BANK[0]],
             "destinatarios": docente_emails[:10] + admin_emails[:10],
             "estado": "activo",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": "INC-2026-008",
+            "periodo_anio": 2026,
             "created_at": now - timedelta(days=5),
         },
         {
@@ -286,6 +392,9 @@ def build_forms(users, now):
             "preguntas": [QUESTION_BANK[1], QUESTION_BANK[3], QUESTION_BANK[4]],
             "destinatarios": admin_emails,
             "estado": "cerrado",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2026,
             "created_at": now - timedelta(days=25),
         },
         {
@@ -296,10 +405,134 @@ def build_forms(users, now):
             "preguntas": QUESTION_BANK[:5],
             "destinatarios": jefe_emails,
             "estado": "borrador",
+            "puntaje_minimo": 70.0,
+            "incidente_origen_id": None,
+            "periodo_anio": 2026,
             "created_at": now - timedelta(days=2),
         },
     ]
     return forms
+
+
+def build_form_invitations_and_responses(forms, users, rnd):
+    """Genera invitaciones con token único y respuestas nominales coherentes para 2024, 2025 y 2026."""
+    by_email = {u["email"]: u for u in users}
+    invitations = []
+    responses = []
+
+    for form in forms:
+        form_id = form["id"]
+        anio = form.get("periodo_anio", 2026)
+        preguntas = form["preguntas"]
+        min_score = form.get("puntaje_minimo", 70.0)
+        created_at = form["created_at"]
+
+        # En 2024 la participación fue parcial (~70%), en 2025 (~82%), en 2026 activos (~55%)
+        pass_target = 0.62 if anio == 2024 else (0.76 if anio == 2025 else 0.82)
+        response_rate = 0.72 if anio == 2024 else (0.85 if anio == 2025 else (0.55 if form["estado"] == "activo" else 0.85))
+        if form["estado"] == "borrador":
+            response_rate = 0.0
+
+        for idx, email in enumerate(form["destinatarios"]):
+            user = by_email.get(email)
+            if not user:
+                continue
+
+            token = uuid.uuid5(uuid.NAMESPACE_URL, f"tok|{form_id}|{user['id']}").hex[:20]
+            inv_id = "inv_" + uuid.uuid5(uuid.NAMESPACE_URL, f"inv|{form_id}|{user['id']}").hex[:10]
+
+            # Mantener pendientes a usuarios clave de demo en 2026 para poder probar en vivo
+            keep_pending_2026 = (
+                anio == 2026
+                and form["estado"] == "activo"
+                and user["id"] in ("juan.perez", "carlos.ruiz", "nuevo1", "nuevo3", "admin", "juliochura68", "churajulio68")
+            )
+            should_respond = (not keep_pending_2026) and (rnd.random() < response_rate)
+
+            if not should_respond:
+                invitations.append({
+                    "id": inv_id,
+                    "form_id": form_id,
+                    "user_id": user["id"],
+                    "email_destino": email,
+                    "token_acceso": token,
+                    "estado": "pendiente",
+                    "enviado_at": _fmt(created_at),
+                    "respondido_at": None,
+                })
+                continue
+
+            submitted_dt = created_at + timedelta(days=rnd.randint(1, 5), hours=rnd.randint(1, 8))
+            will_pass = rnd.random() < pass_target
+            gradables = [q for q in preguntas if q.get("tipo") == "opcion_multiple" and q.get("respuesta_correcta")]
+            escalas = [q for q in preguntas if q.get("tipo") == "escala"]
+
+            detalle_resp = []
+            correctas = 0
+            grad_idx = 0
+            for q in preguntas:
+                if q.get("tipo") == "opcion_multiple":
+                    correcta = q.get("respuesta_correcta", "")
+                    if will_pass:
+                        # Permite a lo sumo 1 fallo cuando hay >= 4 preguntas evaluables para superar 70%
+                        allow_miss = (len(gradables) >= 4 and grad_idx == len(gradables) - 1 and rnd.random() < 0.25)
+                        elegida = next((o for o in q.get("opciones", []) if o != correcta), correcta) if allow_miss else correcta
+                    else:
+                        elegida = correcta if (grad_idx == 0 and rnd.random() < 0.4) else next((o for o in q.get("opciones", []) if o != correcta), correcta)
+                    grad_idx += 1
+                    ok = elegida == correcta
+                    if ok:
+                        correctas += 1
+                    detalle_resp.append({
+                        "pregunta_id": q["id"],
+                        "pregunta": q["pregunta"],
+                        "tipo": "opcion_multiple",
+                        "respuesta_usuario": elegida,
+                        "es_correcta": ok,
+                    })
+                elif q.get("tipo") == "escala":
+                    val = rnd.randint(3, 5) if will_pass else rnd.randint(1, 3)
+                    detalle_resp.append({
+                        "pregunta_id": q["id"],
+                        "pregunta": q["pregunta"],
+                        "tipo": "escala",
+                        "respuesta_usuario": val,
+                        "es_correcta": None,
+                    })
+
+            puntaje = round((correctas / len(gradables) * 100.0), 1) if gradables else 100.0
+            escala_vals = [d["respuesta_usuario"] for d in detalle_resp if d["tipo"] == "escala"]
+            percepcion = round(sum(escala_vals) / len(escala_vals), 2) if escala_vals else None
+            aprobado = 1 if puntaje >= min_score else 0
+            submitted_str = _fmt(submitted_dt)
+            resp_id = "resp_" + uuid.uuid5(uuid.NAMESPACE_URL, f"resp|{form_id}|{user['id']}").hex[:10]
+
+            invitations.append({
+                "id": inv_id,
+                "form_id": form_id,
+                "user_id": user["id"],
+                "email_destino": email,
+                "token_acceso": token,
+                "estado": "respondido",
+                "enviado_at": _fmt(created_at),
+                "respondido_at": submitted_str,
+            })
+            responses.append({
+                "id": resp_id,
+                "form_id": form_id,
+                "user_id": user["id"],
+                "invitacion_id": inv_id,
+                "respuestas_json": json.dumps(detalle_resp, ensure_ascii=False),
+                "puntaje_obtenido": puntaje,
+                "puntaje_minimo": min_score,
+                "aprobado": aprobado,
+                "indice_percepcion": percepcion,
+                "periodo_anio": anio,
+                "hash_sha256": _sha(f"RESP|{form_id}|{user['id']}|{puntaje}|{submitted_str}"),
+                "submitted_at": submitted_str,
+            })
+
+    return invitations, responses
 
 
 def build_events(users, now):
@@ -316,6 +549,33 @@ def build_events(users, now):
     }
 
     events = []
+    # Eventos históricos 2024 y 2025 para el Cronograma Anual del Plan #09
+    historical_specs = [
+        ("cal_2024_001", "Lanzamiento PIMS UNSA y Ley 29733 (Ciclo 2024)", datetime(2024, 4, 16, 10, 0, 0), 90, "Jornada inaugural de concienciación en protección de datos personales.", "todos", "Auditorio Físico UNSA", 2024),
+        ("cal_2024_002", "Taller de Confidencialidad y Custodia de Actas 2024", datetime(2024, 7, 18, 11, 0, 0), 60, "Buenas prácticas para docentes y secretarías académicas.", "docentes_admin", "Google Meet UNSA", 2024),
+        ("cal_2024_003", "Revisión Anual de Competencias PIMS 2024", datetime(2024, 11, 12, 15, 0, 0), 90, "Balance de cumplimiento formativo 2024 con jefaturas.", "jefes", "Sala de Consejo - Rectorado", 2024),
+        ("cal_2025_001", "Actualización Normativa D.S. 016-2024-JUS (2025)", datetime(2025, 3, 20, 10, 0, 0), 75, "Capacitación sobre el nuevo reglamento y reporte en 24 horas.", "todos", "Google Meet UNSA", 2025),
+        ("cal_2025_002", "Taller de Derechos ARCO para Ventanilla 2025", datetime(2025, 6, 12, 9, 30, 0), 60, "Procedimiento de atención de solicitudes ARCO en Mesa de Partes.", "administrativos", "Auditorio Físico UNSA", 2025),
+        ("cal_2025_003", "Taller Correctivo Post-Incidente INC-2025-003", datetime(2025, 8, 25, 16, 0, 0), 60, "Contención de fugas de PII en archivos compartidos y cifrado.", "docentes_admin", "Google Meet UNSA", 2025),
+        ("cal_2025_004", "Comité Anual de Concientización 2025", datetime(2025, 11, 18, 10, 0, 0), 90, "Cierre anual de indicadores y preparación de auditoría 2026.", "jefes", "Sala de Consejo - Rectorado", 2025),
+    ]
+    for ev_id, title, start_dt, duration, desc, group, location, anio in historical_specs:
+        attendees = sorted(set(groups.get(group, all_emails)))
+        link = "https://meet.google.com/unsa-" + uuid.uuid5(uuid.NAMESPACE_URL, ev_id).hex[:3] + "-" + uuid.uuid5(uuid.NAMESPACE_URL, title).hex[:3]
+        events.append({
+            "id": ev_id,
+            "titulo": title,
+            "fecha_inicio": start_dt.isoformat(timespec="seconds"),
+            "duracion_minutos": duration,
+            "descripcion": desc,
+            "asistentes_json": json.dumps(attendees, ensure_ascii=False),
+            "ubicacion": location,
+            "enlace_reunion": link,
+            "estado": "realizado",
+            "periodo_anio": anio,
+            "created_at": _fmt(start_dt - timedelta(days=12)),
+        })
+
     for index, spec in enumerate(EVENT_SPECS):
         title, days_offset, duration, description, group, location = spec
         start = (now + timedelta(days=days_offset)).replace(hour=10 + (index % 4), minute=0, second=0, microsecond=0)
@@ -332,9 +592,97 @@ def build_events(users, now):
             "ubicacion": location,
             "enlace_reunion": link,
             "estado": "realizado" if days_offset < 0 else "programado",
+            "periodo_anio": start.year,
             "created_at": _fmt(start - timedelta(days=15)),
         })
     return events
+
+
+def build_event_attendances(events, users, rnd):
+    """Genera registros nominales de asistencia para eventos realizados y convocatorias para próximos."""
+    by_email = {u["email"]: u for u in users}
+    rows = []
+    for ev in events:
+        asistentes = json.loads(ev["asistentes_json"])
+        is_done = ev["estado"] == "realizado"
+        for email in asistentes[:20]:
+            user = by_email.get(email)
+            if not user:
+                continue
+            att_id = "att_" + uuid.uuid5(uuid.NAMESPACE_URL, f"att|{ev['id']}|{user['id']}").hex[:10]
+            token = uuid.uuid5(uuid.NAMESPACE_URL, f"evtok|{ev['id']}|{user['id']}").hex[:20]
+            if is_done:
+                attended = rnd.random() < 0.80
+                estado = "asistio" if attended else "ausente"
+                conf_at = ev["fecha_inicio"] if attended else None
+                h = _sha(f"ATT|{ev['id']}|{user['id']}|{estado}") if attended else None
+            else:
+                estado = "convocado"
+                conf_at = None
+                h = None
+            rows.append({
+                "id": att_id,
+                "evento_id": ev["id"],
+                "user_id": user["id"],
+                "email_asistente": email,
+                "token_acceso": token,
+                "estado": estado,
+                "confirmado_at": conf_at,
+                "hash_sha256": h,
+            })
+    return rows
+
+
+def build_campaigns(now):
+    """Campañas de integración inter-agente históricas (2025) y vigentes (2026)."""
+    return [
+        {
+            "id": "camp_inc_2025_003",
+            "trace_id": "flow_inc_2025_003",
+            "origen_agente": "G8_incidentes_brechas",
+            "tipo_evento": "incidente_lecciones_aprendidas",
+            "referencia_id": "INC-2025-003",
+            "periodo_anio": 2025,
+            "severidad": "ALTA",
+            "riesgo_escala_iso": 4,
+            "controles_iso_json": json.dumps(["A.3.17", "A.3.11"]),
+            "estamentos_json": json.dumps(["docente", "administrativo"]),
+            "lecciones_aprendidas": "Exposición temporal de actas académicas con PII en carpeta compartida sin restricción de acceso.",
+            "plan_capacitacion_json": json.dumps([
+                {"orden": 1, "curso_id": "f003", "titulo": "Cultura y Concienciación en Privacidad de Datos", "audiencia": "Docentes y Administrativos", "control_iso": "A.3.17"},
+                {"orden": 2, "curso_id": "f001", "titulo": "Protección de Datos Personales - Ley 29733", "audiencia": "Docentes", "control_iso": "A.3.17"},
+                {"orden": 3, "curso_id": "f004", "titulo": "Cómo reportar una brecha de datos", "audiencia": "Todo el personal", "control_iso": "A.3.11"},
+            ], ensure_ascii=False),
+            "diagnostico_brecha_json": json.dumps({"gap_previo_pct": 38.4, "gap_cierre_pct": 21.0}, ensure_ascii=False),
+            "formulario_id": "gform_2025_002",
+            "evaluacion_control_id": "eval_brechas_2025",
+            "estado": "cerrada",
+            "created_at": "2025-08-22 15:05:00",
+        },
+        {
+            "id": "camp_inc_2026_008",
+            "trace_id": "flow_inc_2026_008",
+            "origen_agente": "G8_incidentes_brechas",
+            "tipo_evento": "incidente_lecciones_aprendidas",
+            "referencia_id": "INC-2026-008",
+            "periodo_anio": 2026,
+            "severidad": "ALTA",
+            "riesgo_escala_iso": 4,
+            "controles_iso_json": json.dumps(["A.3.11", "A.3.17"]),
+            "estamentos_json": json.dumps(["administrativo", "docente"]),
+            "lecciones_aprendidas": "Demora superior a 24 horas en notificar al DPO el extravío de equipo portátil con nóminas de alumnos.",
+            "plan_capacitacion_json": json.dumps([
+                {"orden": 1, "curso_id": "f004", "titulo": "Cómo reportar una brecha de datos (D.S. 016-2024-JUS 24h)", "audiencia": "Personal Administrativo y Docentes", "control_iso": "A.3.11"},
+                {"orden": 2, "curso_id": "f003", "titulo": "Cultura y Concienciación en Privacidad de Datos", "audiencia": "Comunidad UNSA", "control_iso": "A.3.17"},
+                {"orden": 3, "curso_id": "f005", "titulo": "Derechos de los titulares de datos", "audiencia": "Personal Administrativo", "control_iso": "A.3.17"},
+            ], ensure_ascii=False),
+            "diagnostico_brecha_json": json.dumps({"gap_previo_pct": 28.0, "meta_cierre_pct": 85.0}, ensure_ascii=False),
+            "formulario_id": "gform_demo_003",
+            "evaluacion_control_id": "eval_brechas_demo",
+            "estado": "en_ejecucion",
+            "created_at": _fmt(now - timedelta(days=5)),
+        },
+    ]
 
 
 def build_diagnoses(matriz, heatmap, radar):

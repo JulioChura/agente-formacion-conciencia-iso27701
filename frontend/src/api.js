@@ -164,17 +164,21 @@ export const api = {
     return res.json();
   },
 
-  async getMatrizBrechas(rol = null) {
-    const query = rol ? `?rol=${encodeURIComponent(rol)}` : '';
-    const res = await fetch(`${API_BASE}/dashboard/brechas${query}`, {
+  async getMatrizBrechas(rol = null, anio = null) {
+    const params = new URLSearchParams();
+    if (rol) params.append('rol', rol);
+    if (anio) params.append('anio', String(anio));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/brechas${qs}`, {
       headers: getHeaders()
     });
     if (!res.ok) throw new Error('Error al cargar la Matriz de Brechas');
     return res.json();
   },
 
-  async diagnosticarBrechas() {
-    const res = await fetch(`${API_BASE}/dashboard/brechas/diagnosticar`, {
+  async diagnosticarBrechas(anio = null) {
+    const qs = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/brechas/diagnosticar${qs}`, {
       method: 'POST',
       headers: getHeaders()
     });
@@ -185,17 +189,21 @@ export const api = {
     return res.json();
   },
 
-  async getHeatmap(facultad = null) {
-    const query = facultad ? `?facultad=${encodeURIComponent(facultad)}` : '';
-    const res = await fetch(`${API_BASE}/dashboard/heatmap${query}`, {
+  async getHeatmap(facultad = null, anio = null) {
+    const params = new URLSearchParams();
+    if (facultad) params.append('facultad', facultad);
+    if (anio) params.append('anio', String(anio));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/heatmap${qs}`, {
       headers: getHeaders()
     });
     if (!res.ok) throw new Error('Error al cargar el Mapa de Calor');
     return res.json();
   },
 
-  async diagnosticarHeatmap() {
-    const res = await fetch(`${API_BASE}/dashboard/heatmap/diagnosticar`, {
+  async diagnosticarHeatmap(anio = null) {
+    const qs = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/heatmap/diagnosticar${qs}`, {
       method: 'POST',
       headers: getHeaders()
     });
@@ -206,10 +214,11 @@ export const api = {
     return res.json();
   },
 
-  async getRadar(estamento = null, facultad = null) {
+  async getRadar(estamento = null, facultad = null, anio = null) {
     const params = new URLSearchParams();
     if (estamento) params.append('estamento', estamento);
     if (facultad) params.append('facultad', facultad);
+    if (anio) params.append('anio', String(anio));
     const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await fetch(`${API_BASE}/dashboard/radar${qs}`, {
       headers: getHeaders()
@@ -218,8 +227,9 @@ export const api = {
     return res.json();
   },
 
-  async diagnosticarRadar() {
-    const res = await fetch(`${API_BASE}/dashboard/radar/diagnosticar`, {
+  async diagnosticarRadar(anio = null) {
+    const qs = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/dashboard/radar/diagnosticar${qs}`, {
       method: 'POST',
       headers: getHeaders()
     });
@@ -230,19 +240,156 @@ export const api = {
     return res.json();
   },
 
-  async getFormularios() {
-    const res = await fetch(`${API_BASE}/formularios`, {
+  async getFormularios(anio = null) {
+    const qs = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/formularios${qs}`, {
       headers: getHeaders()
     });
     if (!res.ok) throw new Error('Error al cargar formularios de capacitación');
     return res.json();
   },
 
-  async getEventosCalendario() {
-    const res = await fetch(`${API_BASE}/eventos/calendario`, {
+  async getMisEvaluaciones() {
+    const res = await fetch(`${API_BASE}/mis-evaluaciones`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error al cargar evaluaciones asignadas');
+    return res.json();
+  },
+
+  async getFormularioParaResponder(formId, token = null) {
+    const url = token
+      ? `${API_BASE}/formularios/responder/${encodeURIComponent(formId)}?token=${encodeURIComponent(token)}`
+      : `${API_BASE}/formularios/responder-sesion/${encodeURIComponent(formId)}`;
+    const res = await fetch(url, {
+      headers: token ? { 'Content-Type': 'application/json' } : getHeaders()
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'No se pudo cargar el formulario');
+    }
+    return res.json();
+  },
+
+  async responderFormulario(formId, respuestas, token = null) {
+    const url = token
+      ? `${API_BASE}/formularios/responder/${encodeURIComponent(formId)}`
+      : `${API_BASE}/formularios/responder-sesion/${encodeURIComponent(formId)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: token ? { 'Content-Type': 'application/json' } : getHeaders(),
+      body: JSON.stringify({ token, respuestas })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error al enviar respuestas');
+    }
+    return res.json();
+  },
+
+  async getResultadosFormulario(formId) {
+    const res = await fetch(`${API_BASE}/formularios/${encodeURIComponent(formId)}/resultados`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error al obtener resultados del formulario');
+    }
+    return res.json();
+  },
+
+  async getEventosCalendario(anio = null) {
+    const qs = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/eventos/calendario${qs}`, {
       headers: getHeaders()
     });
     if (!res.ok) throw new Error('Error al cargar eventos del calendario');
+    return res.json();
+  },
+
+  async confirmarAsistenciaEvento(eventoId, estado = 'asistio') {
+    const res = await fetch(`${API_BASE}/eventos/calendario/${encodeURIComponent(eventoId)}/asistencia`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ estado })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'No se pudo confirmar asistencia');
+    }
+    return res.json();
+  },
+
+  async descargarArchivoAutenticado(endpointPath, fallbackFilename) {
+    const token = localStorage.getItem('pims_token');
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const res = await fetch(`${API_BASE}${endpointPath}`, { headers });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'No se pudo descargar el documento');
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const filename = (match && match[1]) || fallbackFilename || 'documento_pims';
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  async getCampanasIntegracion() {
+    const res = await fetch(`${API_BASE}/integracion/campanas`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error al cargar campañas de integración');
+    return res.json();
+  },
+
+  async enviarEventoPIMS(payload) {
+    const res = await fetch(`${API_BASE}/integracion/evento-pims`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error procesando evento inter-agente');
+    }
+    return res.json();
+  },
+
+  async despacharCampana(campanaId) {
+    const res = await fetch(`${API_BASE}/integracion/campanas/${encodeURIComponent(campanaId)}/despachar`, {
+      method: 'POST',
+      headers: getHeaders()
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error despachando campaña');
+    }
+    return res.json();
+  },
+
+  async getIndicadoresIntegracion(anio = null) {
+    const qs = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/integracion/indicadores${qs}`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error obteniendo indicadores JSON');
+    return res.json();
+  },
+
+  async getSoaA317(anio = null) {
+    const qs = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/integracion/soa/a3-17${qs}`, {
+      headers: getHeaders()
+    });
+    if (!res.ok) throw new Error('Error obteniendo SoA A.3.17');
     return res.json();
   }
 };

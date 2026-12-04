@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
+from config import DEFAULT_PERIODO_ANIO
 from db import get_db_connection, registrar_audit
 from llm_service import LLMService
 from brechas import REQUISITOS_ROL_ISO
@@ -89,7 +90,11 @@ FACULTADES_MONITOREADAS = [
 ]
 
 
-def calcular_mapa_calor(facultad_filtro: Optional[str] = None) -> Dict[str, Any]:
+def calcular_mapa_calor(
+    facultad_filtro: Optional[str] = None,
+    anio: Optional[int] = None,
+    incluir_evolucion: bool = True
+) -> Dict[str, Any]:
     """
     Computa el mapa térmico de riesgos de privacidad y susceptibilidad (Heatmap)
     cruzando el avance formativo por facultad y estamento frente a los 6 dominios de riesgo PII.
@@ -99,13 +104,24 @@ def calcular_mapa_calor(facultad_filtro: Optional[str] = None) -> Dict[str, Any]
       - 61° a 80°: Alto Riesgo / Conciencia Deficiente (Naranja)
       - 81° a 100°: Crítico / Zona Térmica Roja (Rojo)
     """
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         usuarios = conn.execute(
-            "SELECT id, nombre, email, rol, facultad, departamento FROM usuarios WHERE activo = 1"
+            "SELECT id, nombre, email, rol, facultad, departamento, created_at FROM usuarios WHERE activo = 1"
         ).fetchall()
+        usuarios = [
+            u for u in usuarios
+            if str(u.get("created_at") or "")[:4] <= str(periodo)
+        ]
 
         asignaciones = conn.execute(
-            "SELECT user_id, formacion_id, estado FROM formacion_usuario"
+            "SELECT user_id, formacion_id, estado FROM formacion_usuario WHERE periodo_anio = ?",
+            (periodo,)
+        ).fetchall()
+
+        respuestas_eval = conn.execute(
+            "SELECT puntaje_obtenido, aprobado, indice_percepcion FROM respuestas_formulario WHERE periodo_anio = ?",
+            (periodo,)
         ).fetchall()
 
     asig_map = {}
@@ -276,8 +292,34 @@ def calcular_mapa_calor(facultad_filtro: Optional[str] = None) -> Dict[str, Any]
     vulnerabilidad_global = round(vulnerabilidad_ponderada_global, 1)
     sensibilizacion_global = round(100.0 - vulnerabilidad_global, 1)
 
+    evolucion = []
+    if incluir_evolucion:
+        for y in (2024, 2025, 2026):
+            if y == periodo:
+                evolucion.append({
+                    "anio": y,
+                    "indice_sensibilizacion": sensibilizacion_global,
+                    "vulnerabilidad_pct": vulnerabilidad_global,
+                    "ejes_alerta_roja": len([e for e in ejes_computados if e["nivel_termico"] == "critico"]),
+                })
+            else:
+                h_prev = calcular_mapa_calor(facultad_filtro=facultad_filtro, anio=y, incluir_evolucion=False)
+                hk = h_prev["kpis"]
+                evolucion.append({
+                    "anio": y,
+                    "indice_sensibilizacion": hk["indice_global_sensibilizacion"],
+                    "vulnerabilidad_pct": hk["vulnerabilidad_promedio_pct"],
+                    "ejes_alerta_roja": hk["ejes_en_alerta_roja"],
+                })
+
+    percepciones = [r["indice_percepcion"] for r in respuestas_eval if r.get("indice_percepcion") is not None]
+    percepcion_phishing_prom = round(sum(percepciones) / len(percepciones), 2) if percepciones else None
+
     return {
         "status": "success",
+        "periodo_anio": periodo,
+        "ciclo_vigente": DEFAULT_PERIODO_ANIO,
+        "es_ciclo_historico": periodo < DEFAULT_PERIODO_ANIO,
         "normas_referencia": [
             "ISO/IEC 27701:2025 Control A.3.17 (Sensibilización en seguridad y privacidad de PII)",
             "ISO/IEC 27701:2025 Control A.3.11 (Respuesta ante incidentes de privacidad)",
@@ -291,31 +333,37 @@ def calcular_mapa_calor(facultad_filtro: Optional[str] = None) -> Dict[str, Any]
             "zona_termica_critica": zona_critica_nombre,
             "ejes_en_alerta_roja": len([e for e in ejes_computados if e["nivel_termico"] == "critico"]),
             "facultades_evaluadas": len(matriz_facultades),
-            "meta_sensibilizacion_pct": 80.0
+            "meta_sensibilizacion_pct": 80.0,
+            "percepcion_phishing_promedio": percepcion_phishing_prom,
         },
         "ejes": ejes_computados,
         "matriz_bidimensional": matriz_facultades,
+        "evolucion_historica": evolucion,
         "timestamp": datetime.now().isoformat()
     }
 
 
 async def obtener_o_generar_diagnostico_ia_heatmap(
     force_refresh: bool = False,
-    solicitante_id: str = "admin"
+    solicitante_id: str = "admin",
+    anio: Optional[int] = None
 ) -> Dict[str, Any]:
     """
     Genera el Dictamen Termográfico y Diagnóstico de Sensibilización sobre Riesgos PII
     con el Copiloto IA (Agente #8) y lo persiste en 'evaluaciones_control'.
     """
-    heatmap_data = calcular_mapa_calor()
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
+    heatmap_data = calcular_mapa_calor(anio=periodo)
 
     with get_db_connection() as conn:
         ultima = conn.execute(
             """
             SELECT * FROM evaluaciones_control
             WHERE nombre_caso = 'Mapa de Calor de Riesgos PII ISO 27701'
+              AND periodo_anio = ?
             ORDER BY created_at DESC LIMIT 1
-            """
+            """,
+            (periodo,)
         ).fetchone()
 
     if ultima and not force_refresh:
@@ -425,15 +473,16 @@ async def obtener_o_generar_diagnostico_ia_heatmap(
             conn.execute(
                 """
                 INSERT INTO evaluaciones_control (
-                    id, solicitante_id, nombre_caso, alcance_json, resultado_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    id, solicitante_id, nombre_caso, alcance_json, resultado_json, periodo_anio, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     eval_id,
                     solicitante_id,
                     "Mapa de Calor de Riesgos PII ISO 27701",
-                    json.dumps({"ejes_evaluados": list(EJES_RIESGO_PII.keys()), "kpis": kpis}, ensure_ascii=False),
+                    json.dumps({"periodo_anio": periodo, "ejes_evaluados": list(EJES_RIESGO_PII.keys()), "kpis": kpis}, ensure_ascii=False),
                     json.dumps(dictamen_ia, ensure_ascii=False),
+                    periodo,
                     now_str
                 )
             )

@@ -50,7 +50,7 @@ FACULTY_DEPARTMENTS = {
 }
 
 ROLE_QUOTAS = {
-    "Ingeniería": {"admin": 1, "jefe": 1, "docente": 8, "administrativo": 4},
+    "Ingeniería": {"admin": 1, "jefe": 2, "docente": 7, "administrativo": 4},
     "Medicina": {"jefe": 1, "docente": 8, "administrativo": 3},
     "Derecho": {"jefe": 1, "docente": 7, "administrativo": 2},
     "Sociales": {"jefe": 1, "docente": 6, "administrativo": 2},
@@ -75,6 +75,7 @@ EXISTING_USERS = [
     ("nuevo3", "nuevo3@unsa.edu.pe", "nuevo3", "Diego Paredes", "administrativo", "Administración Central", "RRHH", 1, 12),
     ("nuevo4", "nuevo4@unsa.edu.pe", "nuevo4", "Valeria Núñez", "administrativo", "Administración Central", "Biblioteca", 1, 9),
     ("nuevo5", "nuevo5@unsa.edu.pe", "nuevo5", "Andrés Quispe", "docente", "Derecho", "Derecho Público", 1, 7),
+    ("jchuraaca", "jchuraaca@unsa.edu.pe", "admin", "Julio Chura (UNSA)", "jefe", "Ingeniería", "Sistemas", 1, 520),
     ("juliochura68", "juliochura68@gmail.com", "admin", "Julio Chura", "admin", "Ingeniería", "Sistemas", 1, 200),
     ("churajulio68", "churajulio68@gmail.com", "admin", "Julio Chura Acero", "docente", "Ingeniería", "Sistemas", 1, 200),
 ]

@@ -48,6 +48,20 @@
           >
             Radar de Cobertura
           </button>
+          <button
+            class="nav-tab-btn"
+            :class="{ active: chatStore.activeTab === 'evaluaciones' }"
+            @click="chatStore.setActiveTab('evaluaciones')"
+          >
+            Evaluaciones y Calendario
+          </button>
+          <button
+            class="nav-tab-btn"
+            :class="{ active: chatStore.activeTab === 'integracion' }"
+            @click="chatStore.setActiveTab('integracion')"
+          >
+            Integración PIMS (JSON)
+          </button>
         </nav>
       </header>
 
@@ -118,15 +132,62 @@
       <section v-show="chatStore.activeTab === 'brechas'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
-            <div class="analytics-badges">
-              <span class="analytics-badge">Control A.3.17 & Cláusula 7.2 ISO/IEC 27701:2025</span>
-              <span class="analytics-badge analytics-badge--neutral">Ley N° 29733 Art. 38</span>
+            <div class="analytics-header-top">
+              <div class="analytics-badges">
+                <span class="analytics-badge">Control A.3.17 & Cláusula 7.2 ISO/IEC 27701:2025</span>
+                <span class="analytics-badge analytics-badge--neutral">Ley N° 29733 Art. 38</span>
+              </div>
+              <button
+                class="btn-refresh-subtle"
+                @click="chatStore.loadMatrizBrechas()"
+                :disabled="chatStore.loadingBrechas"
+                title="Recargar datos de Matriz de Brechas"
+              >
+                ↻ {{ chatStore.loadingBrechas ? 'Actualizando...' : 'Actualizar' }}
+              </button>
             </div>
             <h3>Matriz de Brechas de Competencia por Rol (Skill Gap Analysis)</h3>
             <p class="analytics-subtitle">
               Evaluación cuantitativa y cualitativa de suficiencia competencial en protección de datos personales y PII,
               contrastando requisitos normativos frente al estado demostrable de la comunidad universitaria.
             </p>
+          </div>
+          <div class="analytics-actions-toolbar">
+            <div class="year-selector-group" role="group" aria-label="Periodo anual">
+              <button
+                v-for="yr in [2024, 2025, 2026]"
+                :key="yr"
+                class="filter-pill"
+                :class="{ active: chatStore.selectedAnio === yr }"
+                @click="chatStore.setSelectedAnio(yr)"
+              >
+                Ciclo {{ yr }}
+              </button>
+            </div>
+            <button class="btn-export-doc" @click="exportarPlan09" :disabled="exportandoDoc">
+              {{ exportandoDoc ? 'Generando...' : 'Exportar Plan #09 (DOCX)' }}
+            </button>
+            <button class="btn-export-pdf" @click="exportarBrechasPdf" :disabled="exportandoDoc">
+              Exportar Informe (PDF)
+            </button>
+          </div>
+        </div>
+
+        <div v-if="isCicloHistorico" class="historical-cycle-banner">
+          <strong>Ciclo Histórico Cerrado ({{ chatStore.selectedAnio }}):</strong> Registro de solo lectura para auditoría e informes PIMS UNSA (ISO/IEC 27701 Cláusula 9.1 / 9.3). Las medidas correctivas activas se ejecutan en el <strong>Ciclo vigente 2026</strong>.
+        </div>
+
+        <!-- Evolución Histórica 2024-2026 -->
+        <div class="evolucion-strip" v-if="chatStore.matrizBrechas?.evolucion_historica?.length">
+          <span class="evolucion-title">Evolución Histórica (SDD):</span>
+          <div
+            v-for="ev in chatStore.matrizBrechas.evolucion_historica"
+            :key="ev.anio"
+            class="evolucion-chip"
+            :class="{ active: chatStore.selectedAnio === ev.anio }"
+            @click="chatStore.setSelectedAnio(ev.anio)"
+          >
+            <strong>{{ ev.anio }}</strong>: {{ ev.cumplimiento_pct }}% cumpl. ({{ ev.gap_pct }}% gap · {{ ev.cursos_vencidos }} vencidos)
           </div>
         </div>
 
@@ -216,7 +277,7 @@
               </ul>
             </div>
 
-            <div v-if="chatStore.matrizBrechas?.diagnostico_ia?.plan_cierre_brechas?.length" class="dictamen-plan-box">
+            <div v-if="!isCicloHistorico && chatStore.matrizBrechas?.diagnostico_ia?.plan_cierre_brechas?.length" class="dictamen-plan-box">
               <h5 class="plan-title">Plan de cierre de brechas (medidas correctivas Cláusula 7.2)</h5>
               <div class="plan-grid">
                 <div
@@ -237,6 +298,11 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div v-if="chatStore.matrizBrechas?.diagnostico_ia?.conclusion_normativa" class="hallazgos-box hallazgos-box--sim mt-14">
+              <h5 class="hallazgos-title text-brand">Conclusión normativa PIMS</h5>
+              <p class="dictamen-note">{{ chatStore.matrizBrechas.diagnostico_ia.conclusion_normativa }}</p>
             </div>
           </div>
 
@@ -336,10 +402,12 @@
                   <td>
                     <button
                       class="btn-table-action"
+                      :class="{ 'btn-disabled-conforme': item.severidad === 'conforme' || item.gap_pct <= 0 || isCicloHistorico || item.remediacion_habilitada === false }"
+                      :disabled="item.severidad === 'conforme' || item.gap_pct <= 0 || isCicloHistorico || item.remediacion_habilitada === false"
                       @click="remediarConCopiloto(item.nombre_rol, item.titulo, item.pendientes + item.sin_asignar + item.vencidos)"
-                      title="Solicitar al copiloto plan de nivelación para este curso"
+                      :title="isCicloHistorico ? 'Ciclo histórico cerrado (solo lectura)' : (item.severidad === 'conforme' || item.gap_pct <= 0 ? 'Sin brecha pendiente (conforme)' : 'Solicitar al copiloto plan de nivelación para este curso')"
                     >
-                      Remediar
+                      {{ isCicloHistorico ? 'Histórico' : (item.severidad === 'conforme' || item.gap_pct <= 0 ? 'Conforme' : 'Remediar') }}
                     </button>
                   </td>
                 </tr>
@@ -390,9 +458,11 @@
 
               <button
                 class="btn-notificar-afectado"
+                :disabled="isCicloHistorico"
+                :title="isCicloHistorico ? 'Ciclo histórico cerrado (las notificaciones operativas aplican al Ciclo 2026)' : 'Coordinar notificación con el copiloto'"
                 @click="notificarUsuarioIndividual(user.user_id, user.nombre)"
               >
-                Coordinar notificación con el copiloto
+                {{ isCicloHistorico ? 'Registro histórico (solo lectura)' : 'Coordinar notificación con el copiloto' }}
               </button>
             </div>
           </div>
@@ -403,15 +473,42 @@
       <section v-show="chatStore.activeTab === 'heatmap'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
-            <div class="analytics-badges">
-              <span class="analytics-badge">Control A.3.17 & Control A.3.11 (ISO/IEC 27701:2025)</span>
-              <span class="analytics-badge analytics-badge--warn">Ley N° 29733 Art. 19 (Principio de Seguridad)</span>
+            <div class="analytics-header-top">
+              <div class="analytics-badges">
+                <span class="analytics-badge">Control A.3.17 & Control A.3.11 (ISO/IEC 27701:2025)</span>
+                <span class="analytics-badge analytics-badge--warn">Ley N° 29733 Art. 19 (Principio de Seguridad)</span>
+              </div>
+              <button
+                class="btn-refresh-subtle"
+                @click="chatStore.loadHeatmap()"
+                :disabled="chatStore.loadingHeatmap"
+                title="Recargar datos del Mapa de Calor"
+              >
+                ↻ {{ chatStore.loadingHeatmap ? 'Actualizando...' : 'Actualizar' }}
+              </button>
             </div>
             <h3>Mapa de Calor (Heatmap): Índice de Sensibilización sobre Riesgos de PII</h3>
             <p class="analytics-subtitle">
               Distribución termográfica de susceptibilidad, nivel de conciencia y puntos de vulnerabilidad en tratamiento de datos personales por dominio temático y facultad.
             </p>
           </div>
+          <div class="analytics-actions-toolbar">
+            <div class="year-selector-group" role="group" aria-label="Periodo anual">
+              <button
+                v-for="yr in [2024, 2025, 2026]"
+                :key="yr"
+                class="filter-pill"
+                :class="{ active: chatStore.selectedAnio === yr }"
+                @click="chatStore.setSelectedAnio(yr)"
+              >
+                Ciclo {{ yr }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isCicloHistorico" class="historical-cycle-banner">
+          <strong>Ciclo Histórico Cerrado ({{ chatStore.selectedAnio }}):</strong> Termografía histórica de auditoría (solo lectura). Las campañas preventivas activas corresponden al <strong>Ciclo vigente 2026</strong>.
         </div>
 
         <!-- 1. KPIs TÉRMICOS EJECUTIVOS -->
@@ -589,9 +686,11 @@
 
               <button
                 class="eje-action-btn"
-                @click="simularCampanaEje(eje.nombre, eje.control_iso)"
+                :disabled="isCicloHistorico"
+                :title="isCicloHistorico ? 'Ciclo histórico cerrado (las campañas preventivas se ejecutan en el Ciclo 2026)' : 'Iniciar campaña preventiva focalizada para usuarios con brecha en este eje'"
+                @click="simularCampanaEje(eje)"
               >
-                Iniciar campaña preventiva
+                {{ isCicloHistorico ? 'Solo lectura (Ciclo cerrado)' : 'Iniciar campaña preventiva' }}
               </button>
             </div>
           </div>
@@ -666,16 +765,43 @@
       <section v-show="chatStore.activeTab === 'radar'" class="tab-content-section analytics-section">
         <div class="analytics-header">
           <div class="analytics-title-group">
-            <div class="analytics-badges">
-              <span class="analytics-badge">Control A.3.17 & Cláusula 7.2 ISO/IEC 27701:2025</span>
-              <span class="analytics-badge analytics-badge--sim">Cláusula 7.2 (Competencia y Eficacia)</span>
-              <span class="analytics-badge analytics-badge--warn">Ley N° 29733 Art. 19</span>
+            <div class="analytics-header-top">
+              <div class="analytics-badges">
+                <span class="analytics-badge">Control A.3.17 & Cláusula 7.2 ISO/IEC 27701:2025</span>
+                <span class="analytics-badge analytics-badge--sim">Cláusula 7.2 (Competencia y Eficacia)</span>
+                <span class="analytics-badge analytics-badge--warn">Ley N° 29733 Art. 19</span>
+              </div>
+              <button
+                class="btn-refresh-subtle"
+                @click="chatStore.loadRadar()"
+                :disabled="chatStore.loadingRadar"
+                title="Recargar datos del Radar de Cobertura"
+              >
+                ↻ {{ chatStore.loadingRadar ? 'Actualizando...' : 'Actualizar' }}
+              </button>
             </div>
             <h3>Gráfico de Radar: Cobertura Multiaxial de Capacitación por Estamento Universitario</h3>
             <p class="analytics-subtitle">
               Evaluación geométrica y multidimensional de alcance formativo, masa crítica y eficacia del programa anual PIMS en la comunidad universitaria de la UNSA.
             </p>
           </div>
+          <div class="analytics-actions-toolbar">
+            <div class="year-selector-group" role="group" aria-label="Periodo anual">
+              <button
+                v-for="yr in [2024, 2025, 2026]"
+                :key="yr"
+                class="filter-pill"
+                :class="{ active: chatStore.selectedAnio === yr }"
+                @click="chatStore.setSelectedAnio(yr)"
+              >
+                Ciclo {{ yr }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isCicloHistorico" class="historical-cycle-banner">
+          <strong>Ciclo Histórico Cerrado ({{ chatStore.selectedAnio }}):</strong> Cobertura y eficacia históricas de auditoría (solo lectura). Las convocatorias y nivelaciones operativas se ejecutan en el <strong>Ciclo vigente 2026</strong>.
         </div>
 
         <!-- 1. KPIs EJECUTIVOS DE COBERTURA -->
@@ -788,12 +914,14 @@
                   <div class="plan-actions">
                     <button
                       class="cell-action-btn"
+                      :disabled="isCicloHistorico"
                       @click="consultarCopilotoPor(`Prepara una campaña inmediata para el estamento de ${plan.estamento}: ${plan.accion}`)"
                     >
                       Ejecutar plan
                     </button>
                     <button
                       class="cell-action-btn cell-action-btn--sim"
+                      :disabled="isCicloHistorico"
                       @click="abrirGoogleFormParaEstamento(plan.estamento)"
                     >
                       Google Form
@@ -951,6 +1079,8 @@
                   <span>Padrón: {{ fac.padron_total }} pers. · Inscritos: {{ fac.inscritos }}</span>
                   <button
                     class="btn-fac-action"
+                    :disabled="isCicloHistorico"
+                    :title="isCicloHistorico ? 'Ciclo histórico cerrado' : 'Enviar convocatoria formativa a esta unidad'"
                     @click="consultarCopilotoPor(`Prepara una convocatoria formativa urgente para la Facultad de ${fac.facultad}`)"
                   >
                     Convocatoria
@@ -1031,18 +1161,21 @@
                     <div class="d-flex gap-6 flex-wrap">
                       <button
                         class="cell-action-btn"
+                        :disabled="isCicloHistorico"
                         @click="consultarCopilotoPor(`Prepara un plan de nivelación para el estamento de ${em.nombre} con ${em.sin_asignar} usuarios sin asignar.`)"
                       >
                         Nivelar
                       </button>
                       <button
                         class="cell-action-btn cell-action-btn--sim"
+                        :disabled="isCicloHistorico"
                         @click="abrirGoogleFormParaEstamento(em.nombre)"
                       >
                         Google Form
                       </button>
                       <button
                         class="cell-action-btn cell-action-btn--info"
+                        :disabled="isCicloHistorico"
                         @click="agendarCalendarioParaEstamento(em.nombre)"
                       >
                         Calendario
@@ -1055,6 +1188,408 @@
           </div>
         </div>
       </section>
+
+      <!-- VISTA 5: EVALUACIONES NOMINALES Y CALENDARIO .ICS -->
+      <section v-show="chatStore.activeTab === 'evaluaciones'" class="tab-content-section analytics-section">
+        <div class="analytics-header">
+          <div class="analytics-title-group">
+            <div class="analytics-header-top">
+              <div class="analytics-badges">
+                <span class="analytics-badge">Cláusula 7.2 (Evaluación de Eficacia) & Cláusula 7.3</span>
+                <span class="analytics-badge analytics-badge--neutral">Ciclo {{ chatStore.selectedAnio }}</span>
+              </div>
+              <button
+                class="btn-refresh-subtle"
+                @click="chatStore.loadEvaluacionesYCalendario()"
+                title="Recargar evaluaciones y cronograma"
+              >
+                ↻ Actualizar
+              </button>
+            </div>
+            <h3>Evaluaciones Formativas y Cronograma de Concienciación</h3>
+            <p class="analytics-subtitle">
+              Gestión nominal de formularios con token único por persona, calificación automática y eventos con enlace directo a calendario.
+            </p>
+          </div>
+          <div class="analytics-actions-toolbar">
+            <div class="year-selector-group">
+              <button
+                v-for="yr in [2024, 2025, 2026]"
+                :key="yr"
+                class="filter-pill"
+                :class="{ active: chatStore.selectedAnio === yr }"
+                @click="chatStore.setSelectedAnio(yr)"
+              >
+                Ciclo {{ yr }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isCicloHistorico" class="historical-cycle-banner">
+          <strong>Ciclo Histórico Cerrado ({{ chatStore.selectedAnio }}):</strong> Evidencia histórica de evaluaciones y eventos realizados. Los eventos y formularios activos corresponden al <strong>Ciclo 2026</strong>.
+        </div>
+
+        <!-- Interpretación del Copiloto IA para Evaluaciones y Calendario -->
+        <div class="brechas-dictamen-card">
+          <div class="dictamen-header">
+            <div class="dictamen-title-wrap">
+              <span class="dictamen-icon" aria-hidden="true"></span>
+              <div>
+                <h4>Interpretación de Eficacia y Asistencia — Copiloto PIMS UNSA (Agente #8)</h4>
+                <div class="dictamen-meta">
+                  <span class="dictamen-code">Cláusula 7.2 & 7.3 ISO/IEC 27701:2025</span>
+                  <span class="severity-pill" :class="evaluacionesAnalisisIA.severidadClass">
+                    {{ evaluacionesAnalisisIA.etiqueta }}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div class="dictamen-btn-group">
+              <button
+                class="btn-copiloto-chat"
+                @click="consultarCopilotoPor(`Analiza los resultados de evaluaciones de eficacia y asistencia a talleres del ciclo ${chatStore.selectedAnio} y recomienda mejoras bajo Cláusula 7.2 ISO 27701.`)"
+              >
+                Analizar en chat
+              </button>
+            </div>
+          </div>
+          <div class="dictamen-body">
+            <p class="dictamen-lead">{{ evaluacionesAnalisisIA.resumen }}</p>
+            <p class="dictamen-note mt-8 muted">{{ evaluacionesAnalisisIA.recomendacion }}</p>
+          </div>
+        </div>
+
+        <!-- Mis evaluaciones asignadas -->
+        <div class="brechas-card" v-if="chatStore.misEvaluaciones.length">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Mis Evaluaciones Asignadas</h4>
+              <p>Responde directamente usando tu enlace nominal verificado.</p>
+            </div>
+          </div>
+          <div class="brechas-table-wrap">
+            <table class="brechas-table">
+              <thead>
+                <tr>
+                  <th>Evaluación</th>
+                  <th>Curso</th>
+                  <th>Ciclo</th>
+                  <th>Estado</th>
+                  <th>Nota</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="ev in chatStore.misEvaluaciones" :key="ev.form_id">
+                  <td><strong>{{ ev.titulo }}</strong></td>
+                  <td><code>{{ ev.curso_id }}</code></td>
+                  <td>{{ ev.periodo_anio }}</td>
+                  <td>
+                    <span class="severity-pill" :class="ev.estado_invitacion === 'respondido' ? 'severity-conforme' : 'severity-moderado'">
+                      {{ ev.estado_invitacion }}
+                    </span>
+                  </td>
+                  <td>{{ ev.puntaje_obtenido !== null && ev.puntaje_obtenido !== undefined ? ev.puntaje_obtenido + '%' : '--' }}</td>
+                  <td>
+                    <router-link :to="ev.ruta_evaluacion" class="btn-table-action">
+                      {{ ev.estado_invitacion === 'respondido' ? 'Ver Nota' : 'Responder' }}
+                    </router-link>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Formularios institucionales y resultados nominales -->
+        <div class="brechas-card">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Formularios de Capacitación (Ciclo {{ chatStore.selectedAnio }})</h4>
+              <p>Seguimiento de participación, promedio de aprobación y registro nominal auditable.</p>
+            </div>
+          </div>
+          <div class="brechas-table-wrap">
+            <table class="brechas-table">
+              <thead>
+                <tr>
+                  <th>ID / Título</th>
+                  <th>Curso</th>
+                  <th>Estado</th>
+                  <th>Participación</th>
+                  <th>Aprobados</th>
+                  <th>Promedio</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="f in chatStore.formulariosList" :key="f.id">
+                  <td>
+                    <code>{{ f.id }}</code>
+                    <div style="font-weight: 600;">{{ f.titulo }}</div>
+                  </td>
+                  <td><code>{{ f.curso_id || 'N/A' }}</code></td>
+                  <td><span class="table-iso-tag">{{ f.estado }}</span></td>
+                  <td>{{ f.total_respondidos }} / {{ f.total_invitados }}</td>
+                  <td>{{ f.aprobados }}</td>
+                  <td><strong>{{ f.puntaje_promedio }}%</strong></td>
+                  <td>
+                    <div class="d-flex gap-6 flex-wrap">
+                      <button
+                        v-if="authStore.isAdmin || authStore.user?.rol === 'jefe' || authStore.user?.rol === 'auditor'"
+                        class="btn-table-action"
+                        @click="verResultadosNominales(f.id)"
+                      >
+                        Resultados
+                      </button>
+                      <button
+                        v-if="authStore.isAdmin || authStore.user?.rol === 'jefe' || authStore.user?.rol === 'auditor'"
+                        class="cell-action-btn cell-action-btn--info"
+                        @click="exportarRegistroFormPdf(f.id)"
+                      >
+                        PDF REG-7.2
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Detalle nominal del formulario seleccionado -->
+        <div class="brechas-card" v-if="resultadosDetalle">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Detalle Nominal: {{ resultadosDetalle.formulario.titulo }}</h4>
+              <p>
+                Participación: {{ resultadosDetalle.metricas.tasa_participacion_pct }}% |
+                Aprobación: {{ resultadosDetalle.metricas.tasa_aprobacion_pct }}% |
+                Promedio: {{ resultadosDetalle.metricas.puntaje_promedio }}%
+              </p>
+            </div>
+            <button class="filter-pill" @click="resultadosDetalle = null">Cerrar detalle</button>
+          </div>
+          <div class="brechas-table-wrap">
+            <table class="brechas-table">
+              <thead>
+                <tr>
+                  <th>Persona</th>
+                  <th>Rol / Facultad</th>
+                  <th>Estado</th>
+                  <th>Enlace Nominal Único (Demo)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="inv in resultadosDetalle.invitados.slice(0, 15)" :key="inv.user_id">
+                  <td><strong>{{ inv.nombre }}</strong><div style="font-size: 0.75rem; color: var(--mute);">{{ inv.email }}</div></td>
+                  <td>{{ inv.rol }} · {{ inv.facultad }}</td>
+                  <td>
+                    <span class="severity-pill" :class="inv.estado === 'respondido' ? 'severity-conforme' : 'severity-moderado'">
+                      {{ inv.estado }}
+                    </span>
+                  </td>
+                  <td>
+                    <a :href="`/evaluacion/${resultadosDetalle.formulario.id}?token=${extraerTokenUrl(inv.enlace_personal)}`" target="_blank">
+                      Abrir como {{ inv.user_id }}
+                    </a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Eventos de calendario y descarga .ics -->
+        <div class="brechas-card">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Cronograma de Talleres y Simulacros (Ciclo {{ chatStore.selectedAnio }})</h4>
+              <p>Eventos institucionales con enlace de reunión, archivo .ics estándar y registro de asistencia.</p>
+            </div>
+          </div>
+          <div class="brechas-table-wrap">
+            <table class="brechas-table">
+              <thead>
+                <tr>
+                  <th>Evento</th>
+                  <th>Fecha</th>
+                  <th>Ubicación</th>
+                  <th>Estado</th>
+                  <th>Asistencia</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="ev in chatStore.eventosList" :key="ev.id">
+                  <td><strong>{{ ev.titulo }}</strong></td>
+                  <td>{{ formatFecha(ev.fecha_inicio) }}</td>
+                  <td>{{ ev.ubicacion }}</td>
+                  <td><span class="table-iso-tag">{{ ev.estado }}</span></td>
+                  <td>{{ ev.asistencias_resumen?.asistio || 0 }} asist. / {{ (ev.asistencias_resumen?.convocado || 0) + (ev.asistencias_resumen?.asistio || 0) }} conv.</td>
+                  <td>
+                    <div class="d-flex gap-6 flex-wrap align-center">
+                      <template v-if="ev.estado !== 'realizado' && !isCicloHistorico">
+                        <a
+                          v-if="ev.google_calendar_url"
+                          :href="ev.google_calendar_url"
+                          target="_blank"
+                          rel="noopener"
+                          class="btn-table-action"
+                        >
+                          Google Calendar
+                        </a>
+                        <a
+                          v-if="ev.outlook_calendar_url"
+                          :href="ev.outlook_calendar_url"
+                          target="_blank"
+                          rel="noopener"
+                          class="btn-table-action"
+                        >
+                          Outlook
+                        </a>
+                        <a
+                          v-if="ev.enlace_reunion"
+                          :href="ev.enlace_reunion"
+                          target="_blank"
+                          rel="noopener"
+                          class="btn-table-action"
+                        >
+                          Sala Virtual
+                        </a>
+                        <button class="cell-action-btn cell-action-btn--sim" @click="marcarMiAsistencia(ev.id)">Confirmar asistencia</button>
+                      </template>
+                      <span v-else class="severity-pill severity-conforme">Cerrado (Evidencia)</span>
+                      <button class="btn-table-action" @click="descargarIcs(ev.id)">.ICS</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA 6: PUENTE DE INTEGRACIÓN PIMS (JSON + PLANTILLA #09) -->
+      <section v-show="chatStore.activeTab === 'integracion'" class="tab-content-section analytics-section">
+        <div class="analytics-header">
+          <div class="analytics-title-group">
+            <div class="analytics-header-top">
+              <div class="analytics-badges">
+                <span class="analytics-badge">Interoperabilidad Multiagente (G8 / Auditoría / Riesgos → G1)</span>
+                <span class="analytics-badge analytics-badge--neutral">Cero PII en Payloads</span>
+              </div>
+              <button
+                class="btn-refresh-subtle"
+                @click="chatStore.loadIntegracionData()"
+                title="Recargar JSON de interoperabilidad"
+              >
+                ↻ Actualizar JSON
+              </button>
+            </div>
+            <h3>Puente de Integración PIMS & Plantilla Oficial #09</h3>
+            <p class="analytics-subtitle">
+              Recepción de incidentes/hallazgos en JSON sin PII, exportación oficial de <code>Plan_de_capacitacion_y_concienciacion_ES.docx</code>
+              y salidas JSON para Indicadores y SoA (A.7.2.2 / A.3.17).
+            </p>
+          </div>
+          <div class="analytics-actions-toolbar">
+            <button class="btn-export-doc" @click="exportarPlan09" :disabled="exportandoDoc">
+              {{ exportandoDoc ? 'Generando...' : 'Descargar Plantilla #09 Llena (DOCX)' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Simulador de Evento Inter-Agente -->
+        <div class="brechas-card">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Simulador de Recepción JSON (G8 Incidentes / Auditoría / Riesgos → Agente #1)</h4>
+              <p>Prueba en vivo el endpoint <code>POST /integracion/evento-pims</code> sin PII.</p>
+            </div>
+            <button class="btn-ia-refresh" @click="simularEventoG8" :disabled="simulandoEvento">
+              {{ simulandoEvento ? 'Procesando...' : 'Simular Evento G8 → G1' }}
+            </button>
+          </div>
+          <div class="integracion-grid">
+            <div class="json-box">
+              <div class="json-box-title">Payload Entrada (G8 → G1)</div>
+              <pre class="json-pre">{{ JSON.stringify(simPayload, null, 2) }}</pre>
+            </div>
+            <div class="json-box">
+              <div class="json-box-title">Respuesta JSON Estructurada (G1 → PIMS)</div>
+              <pre class="json-pre">{{ simResponse ? JSON.stringify(simResponse, null, 2) : 'Haz clic en "Simular Evento G8 → G1" para ejecutar el flujo completo.' }}</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Campañas de Integración Registradas -->
+        <div class="brechas-card">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Campañas Derivadas de Otros Agentes</h4>
+              <p>Trazabilidad de planes formativos disparados por incidentes, auditorías o riesgos.</p>
+            </div>
+          </div>
+          <div class="brechas-table-wrap">
+            <table class="brechas-table">
+              <thead>
+                <tr>
+                  <th>Referencia / Origen</th>
+                  <th>Lección Aprendida (Sin PII)</th>
+                  <th>Controles</th>
+                  <th>Estado</th>
+                  <th>Cierre</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in chatStore.campanasList" :key="c.id">
+                  <td>
+                    <strong>{{ c.referencia_id }}</strong>
+                    <div style="font-size: 0.75rem; color: var(--mute);">{{ c.origen_agente }} ({{ c.periodo_anio }})</div>
+                  </td>
+                  <td style="max-width: 320px;">{{ c.lecciones_aprendidas }}</td>
+                  <td><span class="table-iso-tag">{{ (c.controles_iso || []).join(', ') }}</span></td>
+                  <td><span class="severity-pill" :class="c.estado === 'cerrada' ? 'severity-conforme' : 'severity-moderado'">{{ c.estado }}</span></td>
+                  <td>{{ c.metricas_cierre?.aprobados || 0 }}/{{ c.metricas_cierre?.convocados || 0 }} ({{ c.metricas_cierre?.tasa_cierre_pct || 0 }}%)</td>
+                  <td>
+                    <button
+                      v-if="c.estado === 'pendiente_despacho'"
+                      class="btn-table-action"
+                      @click="despacharCampanaUI(c.id)"
+                    >
+                      Aprobar y Despachar
+                    </button>
+                    <span v-else style="font-size: 0.78rem; color: var(--mute);">Form: <code>{{ c.formulario_id }}</code></span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Salidas JSON hacia Indicadores y SoA -->
+        <div class="brechas-card">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Salidas JSON Estandarizadas hacia el PIMS (Indicadores / Minutas #11 y SoA #06)</h4>
+              <p>Contratos consumibles vía <code>GET /integracion/indicadores</code> y <code>GET /integracion/soa/a3-17</code>.</p>
+            </div>
+          </div>
+          <div class="integracion-grid">
+            <div class="json-box">
+              <div class="json-box-title">SoA Control A.7.2.2 / A.3.17 (Doc #06)</div>
+              <pre class="json-pre">{{ JSON.stringify(chatStore.soaA317 || {}, null, 2) }}</pre>
+            </div>
+            <div class="json-box">
+              <div class="json-box-title">Indicadores PIMS (Doc #11 Minutas)</div>
+              <pre class="json-pre">{{ JSON.stringify(chatStore.indicadoresIntegracion || {}, null, 2) }}</pre>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- Modal Interactivo Estilo Google Forms -->
@@ -1064,6 +1599,7 @@
 
 <script setup>
 import { ref, onMounted, nextTick, watch, computed } from 'vue';
+import { api } from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useChatStore } from '../stores/chat';
 import Sidebar from '../components/Sidebar.vue';
@@ -1078,6 +1614,31 @@ const inputMessage = ref('');
 const messagesContainer = ref(null);
 const textareaRef = ref(null);
 const selectedRol = ref('todos');
+const exportandoDoc = ref(false);
+const resultadosDetalle = ref(null);
+const simulandoEvento = ref(false);
+const simResponse = ref(null);
+const simPayload = ref({
+  schema_version: '1.0',
+  trace_id: 'flow_inc_demo_2026',
+  origen_agente: 'G8_incidentes_brechas',
+  tipo_evento: 'incidente_lecciones_aprendidas',
+  datos: {
+    referencia_id: 'INC-2026-099',
+    periodo_anio: 2026,
+    severidad: 'ALTA',
+    riesgo_escala_iso: 4,
+    controles_iso: ['A.3.11', 'A.3.17'],
+    unidad_afectada: 'Administración Central',
+    estamentos_objetivo: ['administrativo', 'docente'],
+    lecciones_aprendidas: 'Envío de nóminas académicas sin cifrado y reporte al DPO después de 24 horas.'
+  },
+  solicitud: {
+    accion: 'proponer_plan_y_preparar_evaluacion',
+    generar_formulario: true,
+    plazo_cierre_dias: 15
+  }
+});
 
 const sugerenciasAcciones = computed(() => {
   if (authStore.isAdmin) {
@@ -1096,6 +1657,54 @@ const sugerenciasAcciones = computed(() => {
     '¿Cómo reportar una brecha de datos?',
     '¿Cuáles son mis obligaciones bajo la Ley 29733?'
   ];
+});
+
+// Control de ciclo histórico (Normativa PIMS UNSA / ISO 27701 Cláusula 9.1)
+const isCicloHistorico = computed(() => Number(chatStore.selectedAnio || 2026) < 2026);
+
+const evaluacionesAnalisisIA = computed(() => {
+  const forms = chatStore.formulariosList || [];
+  const eventos = chatStore.eventosList || [];
+  const invTotal = forms.reduce((acc, f) => acc + (Number(f.total_invitados) || 0), 0);
+  const respTotal = forms.reduce((acc, f) => acc + (Number(f.total_respondidos) || 0), 0);
+  const aprobTotal = forms.reduce((acc, f) => acc + (Number(f.aprobados) || 0), 0);
+  const partPct = invTotal > 0 ? Math.round((respTotal / invTotal) * 1000) / 10 : 0;
+  const aprobPct = respTotal > 0 ? Math.round((aprobTotal / respTotal) * 1000) / 10 : 0;
+
+  let convTotal = 0;
+  let asistTotal = 0;
+  for (const ev of eventos) {
+    const r = ev.asistencias_resumen || {};
+    const a = Number(r.asistio) || 0;
+    const c = Number(r.convocado) || 0;
+    asistTotal += a;
+    convTotal += a + c;
+  }
+  const asistPct = convTotal > 0 ? Math.round((asistTotal / convTotal) * 1000) / 10 : 0;
+
+  if (!forms.length && !eventos.length) {
+    return {
+      etiqueta: 'Sin registros en el ciclo',
+      severidadClass: 'severity-moderado',
+      resumen: `No se registran evaluaciones nominales ni talleres en el Ciclo ${chatStore.selectedAnio}.`,
+      recomendacion: 'Crea una evaluación desde el Copiloto o cambia al Ciclo 2026 para revisar el seguimiento activo.'
+    };
+  }
+
+  const ok = aprobPct >= 80 && partPct >= 70;
+  return {
+    etiqueta: ok ? 'Eficacia Conforme (Cláusula 7.2)' : 'Requiere Seguimiento',
+    severidadClass: ok ? 'severity-conforme' : 'severity-moderado',
+    resumen:
+      `En el Ciclo ${chatStore.selectedAnio} se auditan ${forms.length} formularios nominales (${respTotal}/${invTotal} respuestas, ` +
+      `${partPct}% participación y ${aprobPct}% de aprobación sobre respondidos) junto con ${eventos.length} sesiones del cronograma ` +
+      `(${asistTotal}/${convTotal} asistencias confirmadas, ${asistPct}%).`,
+    recomendacion: isCicloHistorico.value
+      ? 'Ciclo histórico cerrado: esta interpretación documenta el cumplimiento demostrado para auditorías retrospectivas de ISO 27701.'
+      : (ok
+          ? 'La tasa de aprobación y participación evidencia toma de conciencia efectiva; exporta los registros PDF REG-7.2 como respaldo.'
+          : 'Prioriza recordatorios a convocados pendientes de responder y programa sesiones de refuerzo para elevar la eficacia por encima del 80%.')
+  };
 });
 
 // KPIs reactivos
@@ -1227,9 +1836,14 @@ async function forzarDiagnosticoHeatmapIA() {
   }
 }
 
-function simularCampanaEje(ejeNombre, controlIso) {
+function simularCampanaEje(eje) {
+  const nombre = eje?.nombre || eje;
+  const controlIso = eje?.control_iso || 'A.3.17';
+  const cursos = Array.isArray(eje?.cursos_asociados) && eje.cursos_asociados.length
+    ? eje.cursos_asociados.join(', ')
+    : 'f001, f003';
   consultarCopilotoPor(
-    `Diseña una campaña urgente de sensibilización y simulación para el eje de '${ejeNombre}' (${controlIso} / ISO 27701). Define destinatarios prioritarios y redacta el comunicado preventivo.`
+    `Inicia la campaña preventiva focalizada para el eje '${nombre}' (${controlIso} / cursos ${cursos}) dirigida exclusivamente al personal con brecha o vencimiento en este eje.`
   );
 }
 
@@ -1372,5 +1986,100 @@ async function consultarCopilotoPor(texto) {
   await nextTick();
   inputMessage.value = texto;
   await handleSendMessage();
+}
+
+async function exportarPlan09() {
+  exportandoDoc.value = true;
+  try {
+    await api.descargarArchivoAutenticado(
+      `/exportar/plan-capacitacion?anio=${chatStore.selectedAnio}`,
+      `Plan_Capacitacion_y_Concienciacion_UNSA_${chatStore.selectedAnio}.docx`
+    );
+  } catch (err) {
+    alert(`Error exportando Plan #09: ${err.message}`);
+  } finally {
+    exportandoDoc.value = false;
+  }
+}
+
+async function exportarBrechasPdf() {
+  exportandoDoc.value = true;
+  try {
+    await api.descargarArchivoAutenticado(
+      `/exportar/brechas?anio=${chatStore.selectedAnio}`,
+      `Informe_Matriz_Brechas_${chatStore.selectedAnio}.pdf`
+    );
+  } catch (err) {
+    alert(`Error exportando Informe PDF: ${err.message}`);
+  } finally {
+    exportandoDoc.value = false;
+  }
+}
+
+async function exportarRegistroFormPdf(formId) {
+  try {
+    await api.descargarArchivoAutenticado(
+      `/exportar/formulario/${encodeURIComponent(formId)}`,
+      `Registro_Evaluacion_${formId}.pdf`
+    );
+  } catch (err) {
+    alert(`Error exportando registro: ${err.message}`);
+  }
+}
+
+async function verResultadosNominales(formId) {
+  try {
+    resultadosDetalle.value = await api.getResultadosFormulario(formId);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function extraerTokenUrl(urlStr) {
+  if (!urlStr) return '';
+  const parts = String(urlStr).split('token=');
+  return parts.length > 1 ? parts[1] : '';
+}
+
+async function descargarIcs(eventoId) {
+  try {
+    await api.descargarArchivoAutenticado(
+      `/eventos/calendario/${encodeURIComponent(eventoId)}/ics`,
+      `Evento_${eventoId}.ics`
+    );
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function marcarMiAsistencia(eventoId) {
+  try {
+    await api.confirmarAsistenciaEvento(eventoId, 'asistio');
+    await chatStore.loadEvaluacionesYCalendario();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function simularEventoG8() {
+  simulandoEvento.value = true;
+  try {
+    const res = await api.enviarEventoPIMS(simPayload.value);
+    simResponse.value = res;
+    await chatStore.loadIntegracionData();
+  } catch (err) {
+    alert(`Error simulando evento: ${err.message}`);
+  } finally {
+    simulandoEvento.value = false;
+  }
+}
+
+async function despacharCampanaUI(campanaId) {
+  try {
+    await api.despacharCampana(campanaId);
+    await chatStore.loadIntegracionData();
+  } catch (err) {
+    alert(`Error despachando campaña: ${err.message}`);
+  }
 }
 </script>

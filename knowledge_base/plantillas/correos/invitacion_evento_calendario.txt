@@ -1,0 +1,14 @@
+Estimado/a {nombre},
+
+Se ha programado su participación en la sesión formativa institucional de privacidad:
+
+Evento: {titulo}
+Fecha y hora: {fecha_inicio} ({duracion_minutos} minutos)
+Ubicación / Enlace: {ubicacion} - {enlace_reunion}
+
+Puede confirmar su asistencia y descargar el archivo de calendario (.ics) en:
+Enlace de asistencia: {enlace_asistencia}
+Archivo .ics: {enlace_ics}
+
+Atentamente,
+Oficial de Protección de Datos (DPO) - PIMS UNSA

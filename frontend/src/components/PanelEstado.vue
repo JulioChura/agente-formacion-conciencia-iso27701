@@ -37,6 +37,19 @@
       </div>
     </div>
 
+    <!-- Descarga directa de certificados PDF emitidos -->
+    <div class="admin-section" v-if="certificadosDescargables.length">
+      <h4>Mis Certificados Emitidos</h4>
+      <div class="status-list">
+        <div class="status-item" v-for="cert in certificadosDescargables" :key="cert.id">
+          <span>{{ cert.formacion_id }}</span>
+          <button class="filter-pill" style="padding: 2px 8px; font-size: 11px;" @click="descargar(cert)">
+            PDF
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Métricas Especiales de Administrador -->
     <div class="admin-section" v-if="data?.admin_metrics && Object.keys(data.admin_metrics).length > 0">
       <h4>Métricas Globales (Admin)</h4>
@@ -59,10 +72,26 @@
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue';
+import { api } from '../api';
+
+const props = defineProps({
   data: {
     type: Object,
     default: () => ({})
   }
 });
+
+const certificadosDescargables = computed(() => {
+  const list = props.data?.detalle_formaciones || [];
+  return list.filter((f) => f.certificado_url && String(f.certificado_url).startsWith('/evidencias/'));
+});
+
+async function descargar(cert) {
+  try {
+    await api.descargarArchivoAutenticado(cert.certificado_url, `Certificado_${cert.formacion_id}.pdf`);
+  } catch (err) {
+    alert(err.message);
+  }
+}
 </script>
