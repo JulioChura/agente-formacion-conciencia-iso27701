@@ -153,19 +153,11 @@
             </p>
           </div>
           <div class="analytics-actions-toolbar">
-            <div class="year-selector-group" role="group" aria-label="Periodo anual">
-              <button
-                v-for="yr in [2024, 2025, 2026]"
-                :key="yr"
-                class="filter-pill"
-                :class="{ active: chatStore.selectedAnio === yr }"
-                @click="chatStore.setSelectedAnio(yr)"
-              >
-                Ciclo {{ yr }}
-              </button>
-            </div>
             <button class="btn-export-doc" @click="exportarPlan09" :disabled="exportandoDoc">
               {{ exportandoDoc ? 'Generando...' : 'Exportar Plan #09 (DOCX)' }}
+            </button>
+            <button class="btn-export-pdf" @click="exportarMuestraRegistro" :disabled="exportandoDoc">
+              Muestra Registro 3 Filas (DOCX)
             </button>
             <button class="btn-export-pdf" @click="exportarBrechasPdf" :disabled="exportandoDoc">
               Exportar Informe (PDF)
@@ -177,9 +169,9 @@
           <strong>Ciclo Histórico Cerrado ({{ chatStore.selectedAnio }}):</strong> Registro de solo lectura para auditoría e informes PIMS UNSA (ISO/IEC 27701 Cláusula 9.1 / 9.3). Las medidas correctivas activas se ejecutan en el <strong>Ciclo vigente 2026</strong>.
         </div>
 
-        <!-- Evolución Histórica 2024-2026 -->
+        <!-- Evolución Histórica 2024-2026 (selector único de ciclo en Matriz de Brechas) -->
         <div class="evolucion-strip" v-if="chatStore.matrizBrechas?.evolucion_historica?.length">
-          <span class="evolucion-title">Evolución Histórica (SDD):</span>
+          <span class="evolucion-title">Ciclo y Evolución Histórica (SDD):</span>
           <div
             v-for="ev in chatStore.matrizBrechas.evolucion_historica"
             :key="ev.anio"
@@ -188,6 +180,67 @@
             @click="chatStore.setSelectedAnio(ev.anio)"
           >
             <strong>{{ ev.anio }}</strong>: {{ ev.cumplimiento_pct }}% cumpl. ({{ ev.gap_pct }}% gap · {{ ev.cursos_vencidos }} vencidos)
+          </div>
+        </div>
+
+        <!-- Comparativa Sedes / Filiales, Docentes vs CAS y Evolución Pre vs Post -->
+        <div class="brechas-card" v-if="chatStore.matrizBrechas && (chatStore.matrizBrechas?.por_sede?.length || chatStore.matrizBrechas?.evolucion_pre_post?.pre_promedio != null)">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Comparativa Institucional UNSA: Pre vs. Post, Docentes vs. CAS y Sedes/Filiales ({{ chatStore.selectedAnio }})</h4>
+              <p>
+                <span v-if="chatStore.matrizBrechas?.evolucion_pre_post?.pre_promedio != null">
+                  <strong>Evolución Pre → Post:</strong>
+                  {{ chatStore.matrizBrechas?.evolucion_pre_post?.pre_promedio }}% →
+                  {{ chatStore.matrizBrechas?.evolucion_pre_post?.post_promedio }}%
+                  (<strong>+{{ chatStore.matrizBrechas?.evolucion_pre_post?.mejora_pts }} pts</strong>)
+                </span>
+                <span v-if="chatStore.matrizBrechas?.comparativa_docentes_cas">
+                  &nbsp;|&nbsp;
+                  <strong>Docentes:</strong> {{ chatStore.matrizBrechas?.comparativa_docentes_cas?.docentes?.cumplimiento_pct }}% cumpl.
+                  &nbsp;vs.&nbsp;
+                  <strong>Administrativos/CAS ({{ chatStore.matrizBrechas?.comparativa_docentes_cas?.administrativos_cas?.cas_total }} CAS):</strong>
+                  {{ chatStore.matrizBrechas?.comparativa_docentes_cas?.administrativos_cas?.cumplimiento_pct }}% cumpl.
+                </span>
+              </p>
+            </div>
+            <div class="brechas-pills-list">
+              <button
+                class="filter-pill"
+                :class="{ active: chatStore.selectedBrechasSede === 'todas' }"
+                @click="chatStore.setSelectedBrechasSede('todas')"
+              >
+                Todas las Sedes
+              </button>
+              <button
+                v-for="sName in ['Sede Central', 'Filial Camaná', 'Filial Mollendo', 'Filial El Pedregal']"
+                :key="sName"
+                class="filter-pill"
+                :class="{ active: chatStore.selectedBrechasSede === sName }"
+                @click="chatStore.setSelectedBrechasSede(sName)"
+              >
+                {{ sName.replace('Filial ', '') }}
+              </button>
+            </div>
+          </div>
+          <div class="heatmap-kpi-grid">
+            <div
+              v-for="sd in (chatStore.matrizBrechas?.por_sede || [])"
+              :key="sd.sede"
+              class="heatmap-kpi-card"
+              :style="chatStore.selectedBrechasSede === sd.sede ? 'border-color: var(--brand); cursor: pointer;' : 'cursor: pointer;'"
+              @click="chatStore.setSelectedBrechasSede(chatStore.selectedBrechasSede === sd.sede ? 'todas' : sd.sede)"
+              title="Haz clic para filtrar KPIs, roles y personal por esta Sede/Filial"
+            >
+              <span class="heatmap-kpi-label">{{ sd.sede }} ({{ sd.usuarios }} pers.)</span>
+              <span class="heatmap-kpi-value">{{ sd.cumplimiento_pct }}%</span>
+              <span class="heatmap-kpi-hint">
+                Brecha: {{ sd.gap_pct }}% · Vencidos: {{ sd.vencidos }}
+                <template v-if="sd.pre_promedio != null && sd.post_promedio != null">
+                  · Pre {{ sd.pre_promedio }}% → Post {{ sd.post_promedio }}%
+                </template>
+              </span>
+            </div>
           </div>
         </div>
 
@@ -440,6 +493,10 @@
                 <div>
                   <div class="afectado-nombre">{{ user.nombre }}</div>
                   <div class="afectado-meta">{{ user.email }} • {{ user.facultad || 'UNSA' }}</div>
+                  <div class="afectado-meta" style="margin-top: 3px;">
+                    <span class="table-iso-tag">{{ user.sede || 'Sede Central' }}</span>
+                    <span v-if="user.modalidad_contrato"> · {{ user.modalidad_contrato }}</span>
+                  </div>
                 </div>
                 <span class="table-role-badge">{{ user.rol || 'personal' }}</span>
               </div>
@@ -456,14 +513,27 @@
                 </div>
               </div>
 
-              <button
-                class="btn-notificar-afectado"
-                :disabled="isCicloHistorico"
-                :title="isCicloHistorico ? 'Ciclo histórico cerrado (las notificaciones operativas aplican al Ciclo 2026)' : 'Coordinar notificación con el copiloto'"
-                @click="notificarUsuarioIndividual(user.user_id, user.nombre)"
-              >
-                {{ isCicloHistorico ? 'Registro histórico (solo lectura)' : 'Coordinar notificación con el copiloto' }}
-              </button>
+              <div class="d-flex gap-6 flex-wrap" style="margin-top: 8px;">
+                <button
+                  v-if="user.cursos_pendientes.some(c => c.estado === 'sin_asignar')"
+                  class="btn-notificar-afectado"
+                  style="flex: 1;"
+                  :disabled="isCicloHistorico"
+                  :title="isCicloHistorico ? 'Ciclo histórico cerrado' : 'Matricular cursos obligatorios sin asignar en BD y LMS'"
+                  @click="asignarCursosUsuario(user.user_id, user.nombre)"
+                >
+                  {{ isCicloHistorico ? 'Histórico' : 'Asignar cursos' }}
+                </button>
+                <button
+                  class="btn-notificar-afectado"
+                  style="flex: 1;"
+                  :disabled="isCicloHistorico"
+                  :title="isCicloHistorico ? 'Ciclo histórico cerrado (las notificaciones operativas aplican al Ciclo 2026)' : 'Enviar correo individual solo a esta persona'"
+                  @click="notificarUsuarioIndividual(user.user_id, user.nombre)"
+                >
+                  {{ isCicloHistorico ? 'Registro histórico (solo lectura)' : 'Enviar correo individual' }}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1161,10 +1231,12 @@
                     <div class="d-flex gap-6 flex-wrap">
                       <button
                         class="cell-action-btn"
-                        :disabled="isCicloHistorico"
-                        @click="consultarCopilotoPor(`Prepara un plan de nivelación para el estamento de ${em.nombre} con ${em.sin_asignar} usuarios sin asignar.`)"
+                        :class="{ 'btn-disabled-conforme': isCicloHistorico || (em.cobertura_pct >= 100 && em.eficacia_pct >= 100 && em.gap_pct <= 0) }"
+                        :disabled="isCicloHistorico || (em.cobertura_pct >= 100 && em.eficacia_pct >= 100 && em.gap_pct <= 0)"
+                        :title="(em.cobertura_pct >= 100 && em.eficacia_pct >= 100 && em.gap_pct <= 0) ? 'Estamento con 100% de cobertura y eficacia' : 'Matricular sin asignar, crear evaluación de refuerzo y citar por correo'"
+                        @click="nivelarEstamentoCopiloto(em.nombre)"
                       >
-                        Nivelar
+                        {{ isCicloHistorico ? 'Histórico' : ((em.cobertura_pct >= 100 && em.eficacia_pct >= 100 && em.gap_pct <= 0) ? 'Al día' : 'Nivelar') }}
                       </button>
                       <button
                         class="cell-action-btn cell-action-btn--sim"
@@ -1185,6 +1257,23 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+        <div class="brechas-card" v-if="chatStore.radarData?.sedes?.length">
+          <div class="brechas-card-header">
+            <div class="brechas-card-title-group">
+              <h4>Cobertura y Eficacia por Sede Central y Filiales UNSA ({{ chatStore.selectedAnio }})</h4>
+              <p>Alcance formativo comparativo en Sede Central, Camaná, Mollendo y El Pedregal.</p>
+            </div>
+          </div>
+          <div class="heatmap-kpi-grid">
+            <div v-for="sd in chatStore.radarData.sedes" :key="sd.sede" class="heatmap-kpi-card">
+              <span class="heatmap-kpi-label">{{ sd.sede }}</span>
+              <span class="heatmap-kpi-value">{{ sd.cobertura_pct }}%</span>
+              <span class="heatmap-kpi-hint">
+                Padrón: {{ sd.padron_total }} · Inscritos: {{ sd.inscritos }} · Eficacia: {{ sd.eficacia_pct }}%
+              </span>
+            </div>
           </div>
         </div>
       </section>
@@ -1260,12 +1349,15 @@
           </div>
         </div>
 
-        <!-- Mis evaluaciones asignadas -->
+        <!-- Mis evaluaciones asignadas (bandeja personal del usuario conectado) -->
         <div class="brechas-card" v-if="chatStore.misEvaluaciones.length">
           <div class="brechas-card-header">
             <div class="brechas-card-title-group">
-              <h4>Mis Evaluaciones Asignadas</h4>
-              <p>Responde directamente usando tu enlace nominal verificado.</p>
+              <h4>Mis Evaluaciones Asignadas (Bandeja personal de: {{ authStore.user?.nombre }})</h4>
+              <p>
+                Formularios asignados directamente a tu cuenta personal (<code>{{ authStore.user?.rol }}</code>).
+                Para revisar las notas y enlaces de todo el personal UNSA por sede, usa la tabla institucional de abajo.
+              </p>
             </div>
           </div>
           <div class="brechas-table-wrap">
@@ -1339,9 +1431,10 @@
                       <button
                         v-if="authStore.isAdmin || authStore.user?.rol === 'jefe' || authStore.user?.rol === 'auditor'"
                         class="btn-table-action"
+                        :disabled="loadingResultadosId === f.id"
                         @click="verResultadosNominales(f.id)"
                       >
-                        Resultados
+                        {{ loadingResultadosId === f.id ? 'Cargando...' : 'Resultados' }}
                       </button>
                       <button
                         v-if="authStore.isAdmin || authStore.user?.rol === 'jefe' || authStore.user?.rol === 'auditor'"
@@ -1358,46 +1451,80 @@
           </div>
         </div>
 
-        <!-- Detalle nominal del formulario seleccionado -->
-        <div class="brechas-card" v-if="resultadosDetalle">
-          <div class="brechas-card-header">
-            <div class="brechas-card-title-group">
-              <h4>Detalle Nominal: {{ resultadosDetalle.formulario.titulo }}</h4>
-              <p>
-                Participación: {{ resultadosDetalle.metricas.tasa_participacion_pct }}% |
-                Aprobación: {{ resultadosDetalle.metricas.tasa_aprobacion_pct }}% |
-                Promedio: {{ resultadosDetalle.metricas.puntaje_promedio }}%
-              </p>
+        <!-- Modal de detalle nominal del formulario seleccionado -->
+        <div v-if="resultadosDetalle" class="gform-modal-overlay" @click.self="resultadosDetalle = null">
+          <div class="gform-modal-card" style="max-width: 900px; width: 95vw;">
+            <div class="gform-header">
+              <div class="d-flex justify-between align-center gap-8" style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+                <div>
+                  <span class="badge-pims">Registro Nominal · {{ resultadosDetalle.formulario.id }}</span>
+                  <h3 style="margin-top: 8px;">{{ resultadosDetalle.formulario.titulo }}</h3>
+                  <p style="margin-top: 4px; color: var(--mute); font-size: 0.9rem;">
+                    Participación: <strong>{{ resultadosDetalle.metricas.tasa_participacion_pct }}%</strong>
+                    ({{ resultadosDetalle.metricas.total_respondidos }}/{{ resultadosDetalle.metricas.total_invitados }}) ·
+                    Aprobación: <strong>{{ resultadosDetalle.metricas.tasa_aprobacion_pct }}%</strong> ·
+                    Promedio: <strong>{{ resultadosDetalle.metricas.puntaje_promedio }}%</strong>
+                  </p>
+                </div>
+                <button class="filter-pill" @click="resultadosDetalle = null">Cerrar</button>
+              </div>
             </div>
-            <button class="filter-pill" @click="resultadosDetalle = null">Cerrar detalle</button>
-          </div>
-          <div class="brechas-table-wrap">
-            <table class="brechas-table">
-              <thead>
-                <tr>
-                  <th>Persona</th>
-                  <th>Rol / Facultad</th>
-                  <th>Estado</th>
-                  <th>Enlace Nominal Único (Demo)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="inv in resultadosDetalle.invitados.slice(0, 15)" :key="inv.user_id">
-                  <td><strong>{{ inv.nombre }}</strong><div style="font-size: 0.75rem; color: var(--mute);">{{ inv.email }}</div></td>
-                  <td>{{ inv.rol }} · {{ inv.facultad }}</td>
-                  <td>
-                    <span class="severity-pill" :class="inv.estado === 'respondido' ? 'severity-conforme' : 'severity-moderado'">
-                      {{ inv.estado }}
-                    </span>
-                  </td>
-                  <td>
-                    <a :href="`/evaluacion/${resultadosDetalle.formulario.id}?token=${extraerTokenUrl(inv.enlace_personal)}`" target="_blank">
-                      Abrir como {{ inv.user_id }}
-                    </a>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <div class="brechas-table-wrap" style="max-height: 60vh; overflow-y: auto; padding: 14px 22px 22px;">
+              <table class="brechas-table">
+                <thead>
+                  <tr>
+                    <th>Persona</th>
+                    <th>Rol / Facultad</th>
+                    <th>Sede / Modalidad</th>
+                    <th>Estado</th>
+                    <th>Nota</th>
+                    <th>Enlace Nominal Único</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="inv in (resultadosDetalle.invitados || [])" :key="inv.user_id">
+                    <td><strong>{{ inv.nombre }}</strong><div style="font-size: 0.75rem; color: var(--mute);">{{ inv.email }}</div></td>
+                    <td>{{ inv.rol }} · {{ inv.facultad }}</td>
+                    <td>
+                      <span class="table-iso-tag">{{ inv.sede || 'Sede Central' }}</span>
+                      <div style="font-size: 0.74rem; color: var(--mute); margin-top: 2px;">{{ inv.modalidad_contrato || inv.rol }}</div>
+                    </td>
+                    <td>
+                      <span class="severity-pill" :class="inv.estado === 'respondido' ? 'severity-conforme' : 'severity-moderado'">
+                        {{ inv.estado }}
+                      </span>
+                    </td>
+                    <td>
+                      <strong v-if="resultadosPorUsuario[inv.user_id]">
+                        {{ resultadosPorUsuario[inv.user_id].puntaje_obtenido }}%
+                      </strong>
+                      <span v-else style="color: var(--mute);">--</span>
+                    </td>
+                    <td>
+                      <div class="d-flex gap-6 flex-wrap" style="align-items:center;">
+                        <a :href="`/evaluacion/${resultadosDetalle.formulario.id}?token=${extraerTokenUrl(inv.enlace_personal)}`" target="_blank">
+                          Abrir como {{ inv.user_id }}
+                        </a>
+                        <button
+                          v-if="resultadosPorUsuario[inv.user_id] && !resultadosPorUsuario[inv.user_id].aprobado"
+                          class="btn-table-action"
+                          :disabled="generandoNivelacionUser === inv.user_id"
+                          @click="generarRefuerzoPorFallos(resultadosDetalle.formulario.id, inv.user_id)"
+                          title="Crea una nueva evaluación cubriendo los controles/temas que falló en este test"
+                        >
+                          {{ generandoNivelacionUser === inv.user_id ? 'Creando...' : 'Generar Refuerzo' }}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-if="!(resultadosDetalle.invitados || []).length">
+                    <td colspan="6" style="text-align: center; color: var(--mute); padding: 18px;">
+                      No hay invitados registrados en este formulario todavía.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
@@ -1498,6 +1625,9 @@
             <button class="btn-export-doc" @click="exportarPlan09" :disabled="exportandoDoc">
               {{ exportandoDoc ? 'Generando...' : 'Descargar Plantilla #09 Llena (DOCX)' }}
             </button>
+            <button class="btn-export-pdf" @click="exportarMuestraRegistro" :disabled="exportandoDoc">
+              Muestra Registro 3 Filas (DOCX)
+            </button>
           </div>
         </div>
 
@@ -1555,14 +1685,25 @@
                   <td><span class="severity-pill" :class="c.estado === 'cerrada' ? 'severity-conforme' : 'severity-moderado'">{{ c.estado }}</span></td>
                   <td>{{ c.metricas_cierre?.aprobados || 0 }}/{{ c.metricas_cierre?.convocados || 0 }} ({{ c.metricas_cierre?.tasa_cierre_pct || 0 }}%)</td>
                   <td>
-                    <button
-                      v-if="c.estado === 'pendiente_despacho'"
-                      class="btn-table-action"
-                      @click="despacharCampanaUI(c.id)"
-                    >
-                      Aprobar y Despachar
-                    </button>
-                    <span v-else style="font-size: 0.78rem; color: var(--mute);">Form: <code>{{ c.formulario_id }}</code></span>
+                    <div class="d-flex gap-6 flex-wrap" style="align-items:center;">
+                      <button
+                        v-if="c.estado === 'pendiente_despacho'"
+                        class="btn-table-action"
+                        @click="despacharCampanaUI(c.id)"
+                      >
+                        Aprobar y Despachar
+                      </button>
+                      <template v-else>
+                        <button
+                          v-if="c.formulario_id"
+                          class="btn-table-action"
+                          @click="verResultadosNominales(c.formulario_id)"
+                        >
+                          Ver Resultados
+                        </button>
+                        <span style="font-size: 0.78rem; color: var(--mute);">Form: <code>{{ c.formulario_id }}</code></span>
+                      </template>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -1598,7 +1739,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick, watch, computed } from 'vue';
+import { ref, onMounted, onUnmounted, nextTick, watch, computed } from 'vue';
 import { api } from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useChatStore } from '../stores/chat';
@@ -1616,6 +1757,15 @@ const textareaRef = ref(null);
 const selectedRol = ref('todos');
 const exportandoDoc = ref(false);
 const resultadosDetalle = ref(null);
+const loadingResultadosId = ref(null);
+const generandoNivelacionUser = ref(null);
+const resultadosPorUsuario = computed(() => {
+  const map = {};
+  for (const r of (resultadosDetalle.value?.respuestas || [])) {
+    map[r.user_id] = r;
+  }
+  return map;
+});
 const simulandoEvento = ref(false);
 const simResponse = ref(null);
 const simPayload = ref({
@@ -1643,11 +1793,11 @@ const simPayload = ref({
 const sugerenciasAcciones = computed(() => {
   if (authStore.isAdmin) {
     return [
+      'Compara la evolución 2024-2026 por sede (Central, Camaná, Mollendo, El Pedregal), docentes vs CAS y notas pre vs post',
+      'Detecta desaprobados/inasistentes, en progreso y al día en la BD y envía citaciones diferenciadas por estatus',
       'Genera un formulario de capacitación tipo Google Forms sobre la Ley 29733',
       'Agenda un recordatorio en el calendario para el taller de phishing del lunes',
       'Genera un análisis de brechas de competencia por rol (Skill Gap Analysis)',
-      '¿Quiénes son los usuarios nuevos?',
-      'Envíales un correo sobre el curso del lunes a las 10',
       'Inscribe a todos los docentes de Ingeniería en el curso f001'
     ];
   }
@@ -1805,6 +1955,12 @@ function remediarConCopiloto(nombreRol, cursoTitulo, count) {
   );
 }
 
+function asignarCursosUsuario(userId, nombre) {
+  consultarCopilotoPor(
+    `Inscribe y asigna a ${nombre} (${userId}) todos sus cursos obligatorios sin asignar en el PIMS y LMS.`
+  );
+}
+
 function notificarUsuarioIndividual(userId, nombre) {
   consultarCopilotoPor(
     `Redacta una convocatoria formal por correo para ${nombre} (${userId}) advirtiéndole sobre sus cursos de privacidad pendientes conforme a la Ley 29733 y el control A.3.17 de ISO 27701.`
@@ -1890,6 +2046,12 @@ async function forzarDiagnosticoRadarIA() {
   }
 }
 
+function nivelarEstamentoCopiloto(nombreEstamento) {
+  consultarCopilotoPor(
+    `Ejecuta nivelación operativa (matrícula de sin asignar, evaluación de refuerzo y citación por correo) para el estamento de ${nombreEstamento}.`
+  );
+}
+
 function abrirGoogleFormParaEstamento(nombreEstamento) {
   consultarCopilotoPor(
     `Genera un formulario de evaluación y diagnóstico tipo Google Forms para el estamento de ${nombreEstamento} sobre la Ley 29733 e ISO 27701, con preguntas de opción múltiple y escala.`
@@ -1902,7 +2064,25 @@ function agendarCalendarioParaEstamento(nombreEstamento) {
   );
 }
 
+function handleWindowRefresh() {
+  chatStore.refreshActiveTabData();
+}
+
+function handleStorageRefresh(ev) {
+  if (ev.key === 'pims_last_eval_update') {
+    chatStore.refreshActiveTabData();
+    chatStore.loadMatrizBrechas(null, chatStore.selectedAnio, chatStore.selectedBrechasSede);
+    chatStore.loadRadar();
+    chatStore.loadHeatmap();
+    if (resultadosDetalle.value?.formulario?.id) {
+      verResultadosNominales(resultadosDetalle.value.formulario.id);
+    }
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('focus', handleWindowRefresh);
+  window.addEventListener('storage', handleStorageRefresh);
   await chatStore.loadConversaciones();
   await chatStore.loadMatrizBrechas();
   await chatStore.loadHeatmap();
@@ -1910,16 +2090,15 @@ onMounted(async () => {
   scrollToBottom();
 });
 
+onUnmounted(() => {
+  window.removeEventListener('focus', handleWindowRefresh);
+  window.removeEventListener('storage', handleStorageRefresh);
+});
+
 watch(
   () => chatStore.activeTab,
   (newTab) => {
-    if (newTab === 'brechas' && !chatStore.matrizBrechas) {
-      chatStore.loadMatrizBrechas();
-    } else if (newTab === 'heatmap' && !chatStore.heatmapData) {
-      chatStore.loadHeatmap();
-    } else if (newTab === 'radar' && !chatStore.radarData) {
-      chatStore.loadRadar();
-    }
+    chatStore.refreshActiveTabData(newTab);
   }
 );
 
@@ -2002,6 +2181,20 @@ async function exportarPlan09() {
   }
 }
 
+async function exportarMuestraRegistro() {
+  exportandoDoc.value = true;
+  try {
+    await api.descargarArchivoAutenticado(
+      `/exportar/muestra-registro?anio=${chatStore.selectedAnio}`,
+      `Registro_Muestra_3_Filas_PIMS_${chatStore.selectedAnio}.docx`
+    );
+  } catch (err) {
+    alert(`Error exportando muestra de 3 filas: ${err.message}`);
+  } finally {
+    exportandoDoc.value = false;
+  }
+}
+
 async function exportarBrechasPdf() {
   exportandoDoc.value = true;
   try {
@@ -2028,10 +2221,29 @@ async function exportarRegistroFormPdf(formId) {
 }
 
 async function verResultadosNominales(formId) {
+  loadingResultadosId.value = formId;
   try {
     resultadosDetalle.value = await api.getResultadosFormulario(formId);
   } catch (err) {
     alert(err.message);
+  } finally {
+    loadingResultadosId.value = null;
+  }
+}
+
+async function generarRefuerzoPorFallos(formId, targetUserId) {
+  generandoNivelacionUser.value = targetUserId;
+  try {
+    const res = await api.generarNivelacionPorFallos(formId, targetUserId);
+    alert(
+      `Evaluación de refuerzo creada (${res.form_id}) cubriendo: ${(res.controles_reforzados || []).join(', ')}.\n` +
+      `Correo enviado: ${res.correo_enviado ? 'Sí' : 'Registrado'}.`
+    );
+    await chatStore.loadEvaluacionesYCalendario();
+  } catch (err) {
+    alert(`Error generando refuerzo: ${err.message}`);
+  } finally {
+    generandoNivelacionUser.value = null;
   }
 }
 

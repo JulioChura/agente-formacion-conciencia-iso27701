@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
-from config import DEFAULT_PERIODO_ANIO
+from config import DEFAULT_PERIODO_ANIO, SEDES_UNSA
 from db import get_db_connection, registrar_audit
 from llm_service import LLMService
 from brechas import REQUISITOS_ROL_ISO
@@ -107,7 +107,7 @@ def calcular_mapa_calor(
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         usuarios = conn.execute(
-            "SELECT id, nombre, email, rol, facultad, departamento, created_at FROM usuarios WHERE activo = 1"
+            "SELECT id, nombre, email, rol, facultad, departamento, sede, modalidad_contrato, created_at FROM usuarios WHERE activo = 1"
         ).fetchall()
         usuarios = [
             u for u in usuarios
@@ -119,10 +119,12 @@ def calcular_mapa_calor(
             (periodo,)
         ).fetchall()
 
-        respuestas_eval = conn.execute(
-            "SELECT puntaje_obtenido, aprobado, indice_percepcion FROM respuestas_formulario WHERE periodo_anio = ?",
+        respuestas_todas = conn.execute(
+            "SELECT puntaje_obtenido, aprobado, indice_percepcion, COALESCE(fase_evaluacion, 'post') AS fase_evaluacion FROM respuestas_formulario WHERE periodo_anio = ?",
             (periodo,)
         ).fetchall()
+    respuestas_eval = [r for r in respuestas_todas if r["fase_evaluacion"] != "pre"]
+    respuestas_pre = [r for r in respuestas_todas if r["fase_evaluacion"] == "pre"]
 
     asig_map = {}
     for a in asignaciones:
@@ -314,12 +316,46 @@ def calcular_mapa_calor(
 
     percepciones = [r["indice_percepcion"] for r in respuestas_eval if r.get("indice_percepcion") is not None]
     percepcion_phishing_prom = round(sum(percepciones) / len(percepciones), 2) if percepciones else None
+    pre_scores_hm = [r["puntaje_obtenido"] for r in respuestas_pre]
+    post_scores_hm = [r["puntaje_obtenido"] for r in respuestas_eval]
+    pre_hm_avg = round(sum(pre_scores_hm) / len(pre_scores_hm), 1) if pre_scores_hm else None
+    post_hm_avg = round(sum(post_scores_hm) / len(post_scores_hm), 1) if post_scores_hm else None
+
+    sedes_riesgo = []
+    for sede_n in SEDES_UNSA:
+        u_s = [u for u in usuarios if (u.get("sede") or "Sede Central") == sede_n]
+        tot_p = 0
+        comp_p = 0
+        venc_p = 0
+        for u in u_s:
+            for c_id in ROLE_COURSES.get(u["rol"], set()):
+                tot_p += 1
+                st = asig_map.get((u["id"], c_id))
+                if st == "completado":
+                    comp_p += 1
+                elif st == "vencido":
+                    venc_p += 1
+        cumpl_s = round((comp_p / tot_p) * 100, 1) if tot_p > 0 else 100.0
+        vuln_s = min(100.0, round(100.0 - cumpl_s + (10.0 if venc_p > 0 else 0.0), 1))
+        sedes_riesgo.append({
+            "sede": sede_n,
+            "usuarios": len(u_s),
+            "vulnerabilidad_pct": vuln_s,
+            "sensibilizacion_pct": round(100.0 - vuln_s, 1),
+            "vencidos": venc_p,
+        })
 
     return {
         "status": "success",
         "periodo_anio": periodo,
         "ciclo_vigente": DEFAULT_PERIODO_ANIO,
         "es_ciclo_historico": periodo < DEFAULT_PERIODO_ANIO,
+        "pre_post_resumen": {
+            "pre_promedio": pre_hm_avg,
+            "post_promedio": post_hm_avg,
+            "mejora_pts": round(post_hm_avg - pre_hm_avg, 1) if (pre_hm_avg is not None and post_hm_avg is not None) else None,
+        },
+        "sedes_riesgo": sedes_riesgo,
         "normas_referencia": [
             "ISO/IEC 27701:2025 Control A.3.17 (Sensibilización en seguridad y privacidad de PII)",
             "ISO/IEC 27701:2025 Control A.3.11 (Respuesta ante incidentes de privacidad)",

@@ -50,6 +50,8 @@ def init_schema():
             rol TEXT NOT NULL CHECK(rol IN ('docente', 'administrativo', 'jefe', 'admin', 'auditor')),
             facultad TEXT,
             departamento TEXT,
+            sede TEXT DEFAULT 'Sede Central',
+            modalidad_contrato TEXT DEFAULT 'Docente',
             activo INTEGER DEFAULT 1,
             created_at TEXT NOT NULL
         );
@@ -253,6 +255,7 @@ def init_schema():
             puntaje_minimo REAL NOT NULL DEFAULT 70.0,
             aprobado INTEGER NOT NULL CHECK(aprobado IN (0, 1)),
             indice_percepcion REAL,
+            fase_evaluacion TEXT DEFAULT 'post',
             periodo_anio INTEGER NOT NULL DEFAULT 2026,
             hash_sha256 TEXT NOT NULL,
             submitted_at TEXT NOT NULL,
@@ -302,6 +305,9 @@ def init_schema():
         """)
 
         # Migraciones seguras para bases de datos ya creadas
+        _ensure_column(cursor, "usuarios", "sede", "TEXT DEFAULT 'Sede Central'")
+        _ensure_column(cursor, "usuarios", "modalidad_contrato", "TEXT DEFAULT 'Docente'")
+        _ensure_column(cursor, "respuestas_formulario", "fase_evaluacion", "TEXT DEFAULT 'post'")
         _ensure_column(cursor, "formacion_usuario", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
         _ensure_column(cursor, "evidencias", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
         _ensure_column(cursor, "evaluaciones_control", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")

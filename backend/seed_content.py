@@ -271,9 +271,25 @@ def build_conversations(users, assignment_rows, matriz, heatmap, radar, now):
 
 def build_forms(users, now):
     active_users = [user for user in users if user["activo"] == 1]
-    docente_emails = [user["email"] for user in active_users if user["rol"] == "docente"][:20]
-    admin_emails = [user["email"] for user in active_users if user["rol"] == "administrativo"][:20]
-    jefe_emails = [user["email"] for user in active_users if user["rol"] == "jefe"][:10]
+    trace_doc_emails = [
+        "docente.camana@unsa.edu.pe",
+        "churajulio68@gmail.com",
+        "docente.pedregal@unsa.edu.pe",
+    ]
+    trace_adm_emails = [
+        "cas.mollendo@unsa.edu.pe",
+        "cas.camana@unsa.edu.pe",
+        "cas.central@unsa.edu.pe",
+    ]
+    docente_emails = list(dict.fromkeys(
+        trace_doc_emails + [user["email"] for user in active_users if user["rol"] == "docente"]
+    ))[:20]
+    admin_emails = list(dict.fromkeys(
+        trace_adm_emails + [user["email"] for user in active_users if user["rol"] == "administrativo"]
+    ))[:20]
+    jefe_emails = list(dict.fromkeys(
+        ["jchuraaca@unsa.edu.pe", "jefe.mollendo@unsa.edu.pe"] + [user["email"] for user in active_users if user["rol"] == "jefe"]
+    ))[:10]
     new_emails = [user["email"] for user in active_users if user["created_at"] > now - timedelta(days=30)][:10]
 
     forms = [
@@ -445,7 +461,11 @@ def build_form_invitations_and_responses(forms, users, rnd):
             keep_pending_2026 = (
                 anio == 2026
                 and form["estado"] == "activo"
-                and user["id"] in ("juan.perez", "carlos.ruiz", "nuevo1", "nuevo3", "admin", "juliochura68", "churajulio68")
+                and user["id"] in (
+                    "juan.perez", "carlos.ruiz", "nuevo1", "nuevo3", "admin",
+                    "juliochura68", "churajulio68",
+                    "usuario.docente.camana", "usuario.cas.mollendo", "usuario.cas.camana",
+                )
             )
             should_respond = (not keep_pending_2026) and (rnd.random() < response_rate)
 
@@ -507,6 +527,7 @@ def build_form_invitations_and_responses(forms, users, rnd):
             submitted_str = _fmt(submitted_dt)
             resp_id = "resp_" + uuid.uuid5(uuid.NAMESPACE_URL, f"resp|{form_id}|{user['id']}").hex[:10]
 
+            fase_post = "pre" if form_id in ("gform_2024_001", "gform_demo_002") else "post"
             invitations.append({
                 "id": inv_id,
                 "form_id": form_id,
@@ -517,6 +538,30 @@ def build_form_invitations_and_responses(forms, users, rnd):
                 "enviado_at": _fmt(created_at),
                 "respondido_at": submitted_str,
             })
+            # Registrar diagnóstico Pre-capacitación histórico pareado para evidenciar mejora Pre -> Post
+            if fase_post == "post":
+                pre_score = round(34.0 + rnd.randint(0, 22) + (6.0 if anio == 2026 else (3.0 if anio == 2025 else 0.0)), 1)
+                pre_dt = created_at - timedelta(days=rnd.randint(14, 30))
+                pre_str = _fmt(pre_dt)
+                pre_perc = round(min(3.4, 1.8 + rnd.random() * 1.3), 2)
+                responses.append({
+                    "id": "resp_pre_" + uuid.uuid5(uuid.NAMESPACE_URL, f"resp_pre|{form_id}|{user['id']}").hex[:10],
+                    "form_id": form_id,
+                    "user_id": user["id"],
+                    "invitacion_id": inv_id,
+                    "respuestas_json": json.dumps(
+                        [{"pregunta_id": "pre_diag", "pregunta": "Diagnóstico base Pre-capacitación", "tipo": "diagnostico", "respuesta_usuario": f"{pre_score}%", "es_correcta": False}],
+                        ensure_ascii=False,
+                    ),
+                    "puntaje_obtenido": pre_score,
+                    "puntaje_minimo": min_score,
+                    "aprobado": 0,
+                    "indice_percepcion": pre_perc,
+                    "fase_evaluacion": "pre",
+                    "periodo_anio": anio,
+                    "hash_sha256": _sha(f"PRE|{form_id}|{user['id']}|{pre_score}|{pre_str}"),
+                    "submitted_at": pre_str,
+                })
             responses.append({
                 "id": resp_id,
                 "form_id": form_id,
@@ -527,6 +572,7 @@ def build_form_invitations_and_responses(forms, users, rnd):
                 "puntaje_minimo": min_score,
                 "aprobado": aprobado,
                 "indice_percepcion": percepcion,
+                "fase_evaluacion": fase_post,
                 "periodo_anio": anio,
                 "hash_sha256": _sha(f"RESP|{form_id}|{user['id']}|{puntaje}|{submitted_str}"),
                 "submitted_at": submitted_str,

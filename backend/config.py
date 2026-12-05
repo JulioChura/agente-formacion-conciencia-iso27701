@@ -11,9 +11,19 @@ except ImportError:
 
 # Rutas del sistema
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = Path(os.getenv("DB_PATH", str(BASE_DIR / "agente.db"))).resolve()
-CHROMA_PATH = Path(os.getenv("CHROMA_PATH", str(BASE_DIR / "chroma_db"))).resolve()
-EVIDENCIAS_PATH = Path(os.getenv("EVIDENCIAS_PATH", str(BASE_DIR / "evidencias"))).resolve()
+
+
+def _resolve_backend_path(env_key: str, default_name: str) -> Path:
+    raw = os.getenv(env_key, "").strip()
+    if not raw:
+        return (BASE_DIR / default_name).resolve()
+    p = Path(raw)
+    return p.resolve() if p.is_absolute() else (BASE_DIR / p).resolve()
+
+
+DB_PATH = _resolve_backend_path("DB_PATH", "agente.db")
+CHROMA_PATH = _resolve_backend_path("CHROMA_PATH", "chroma_db")
+EVIDENCIAS_PATH = _resolve_backend_path("EVIDENCIAS_PATH", "evidencias")
 KNOWLEDGE_BASE_PATH = BASE_DIR.parent / "knowledge_base"
 PLANTILLAS_BASE_PATH = KNOWLEDGE_BASE_PATH / "plantillas_base"
 
@@ -21,6 +31,9 @@ PLANTILLAS_BASE_PATH = KNOWLEDGE_BASE_PATH / "plantillas_base"
 AGENT_MODE = os.getenv("AGENT_MODE", "standalone").strip().lower()  # standalone | orchestrator
 PUBLIC_FORMS_BASE_URL = os.getenv("PUBLIC_FORMS_BASE_URL", "http://localhost:5173").rstrip("/")
 DEFAULT_PERIODO_ANIO = int(os.getenv("DEFAULT_PERIODO_ANIO", "2026"))
+
+# Sedes institucionales UNSA
+SEDES_UNSA = ["Sede Central", "Filial Camaná", "Filial Mollendo", "Filial El Pedregal"]
 
 # JWT y Seguridad
 JWT_SECRET = os.getenv("JWT_SECRET", "unsa_pims_secret_key_demo_2025_academico")
@@ -60,5 +73,5 @@ RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
 # Asegurar directorios esenciales
 EVIDENCIAS_PATH.mkdir(parents=True, exist_ok=True)
 CHROMA_PATH.mkdir(parents=True, exist_ok=True)
-(KNOWLEDGE_BASE_PATH / "normas").mkdir(parents=True, exist_ok=True)
+(KNOWLEDGE_BASE_PATH / "normativas").mkdir(parents=True, exist_ok=True)
 (KNOWLEDGE_BASE_PATH / "politicas").mkdir(parents=True, exist_ok=True)

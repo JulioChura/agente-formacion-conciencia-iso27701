@@ -9,6 +9,7 @@ from config import DEFAULT_PERIODO_ANIO, PUBLIC_FORMS_BASE_URL
 from db import get_db_connection, registrar_audit
 from exportador import generar_certificado_pdf
 from mcp_externos.lms_mock import actualizar_estado_lms
+from question_bank import generar_preguntas_nivelacion, mezclar_opciones_preguntas
 
 logger = logging.getLogger("formularios_service")
 
@@ -142,7 +143,7 @@ def obtener_formulario_para_responder(
             raise PermissionError("Se requiere token de invitación o sesión autenticada para responder.")
 
         prev_resp = conn.execute(
-            "SELECT * FROM respuestas_formulario WHERE form_id = ? AND user_id = ? ORDER BY submitted_at DESC LIMIT 1",
+            "SELECT * FROM respuestas_formulario WHERE form_id = ? AND user_id = ? AND id NOT LIKE 'resp_pre_%' ORDER BY submitted_at DESC LIMIT 1",
             (form_id, user["id"]),
         ).fetchone()
 
@@ -158,8 +159,14 @@ def obtener_formulario_para_responder(
             ).fetchone()
 
     preguntas_raw = json.loads(form["preguntas_json"]) if form.get("preguntas_json") else []
+    preguntas_barajadas = mezclar_opciones_preguntas(preguntas_raw, seed_key=f"{form['id']}|{user['id']}")
     resultado_previo = None
     if prev_resp:
+        det_prev = json.loads(prev_resp["respuestas_json"])
+        temas_fallados_prev = [
+            {"pregunta_id": d.get("pregunta_id"), "control_iso": d.get("control_iso", "A.3.17"), "pregunta": d.get("pregunta")}
+            for d in det_prev if d.get("es_correcta") is False
+        ]
         resultado_previo = {
             "respuesta_id": prev_resp["id"],
             "puntaje_obtenido": prev_resp["puntaje_obtenido"],
@@ -168,7 +175,8 @@ def obtener_formulario_para_responder(
             "indice_percepcion": prev_resp["indice_percepcion"],
             "hash_sha256": prev_resp["hash_sha256"],
             "submitted_at": prev_resp["submitted_at"],
-            "detalle": json.loads(prev_resp["respuestas_json"]),
+            "detalle": det_prev,
+            "temas_fallados": temas_fallados_prev,
             "certificado_download_url": f"/evidencias/{cert_ev['id']}/descargar" if cert_ev else None,
         }
 
@@ -182,7 +190,7 @@ def obtener_formulario_para_responder(
             "estado": form["estado"],
             "puntaje_minimo": form.get("puntaje_minimo", 70.0),
             "periodo_anio": form.get("periodo_anio", DEFAULT_PERIODO_ANIO),
-            "preguntas": _sanitize_questions(preguntas_raw),
+            "preguntas": _sanitize_questions(preguntas_barajadas),
         },
         "evaluado": user,
         "token_acceso": inv["token_acceso"] if inv else None,
@@ -292,18 +300,19 @@ def registrar_respuesta_formulario(
     resp_id = f"resp_{uuid.uuid4().hex[:10]}"
     resp_json = json.dumps(detalle_respuestas, ensure_ascii=False)
     hash_sha256 = hashlib.sha256(f"RESP|{form_id}|{uid}|{puntaje}|{now}".encode("utf-8")).hexdigest()
+    fase_eval = "pre" if any(k in (form.get("titulo") or "").lower() for k in ("diagnóstico inicial", "diagnostico inicial", "entrada", "pre-capacit")) else "post"
 
     with get_db_connection() as conn:
         conn.execute(
             """
             INSERT INTO respuestas_formulario (
                 id, form_id, user_id, invitacion_id, respuestas_json, puntaje_obtenido,
-                puntaje_minimo, aprobado, indice_percepcion, periodo_anio, hash_sha256, submitted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                puntaje_minimo, aprobado, indice_percepcion, fase_evaluacion, periodo_anio, hash_sha256, submitted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 resp_id, form_id, uid, inv["id"] if inv else None, resp_json,
-                puntaje, min_score, aprobado, percepcion, periodo, hash_sha256, now,
+                puntaje, min_score, aprobado, percepcion, fase_eval, periodo, hash_sha256, now,
             ),
         )
         if inv:
@@ -359,6 +368,30 @@ def registrar_respuesta_formulario(
                 )
         actualizar_estado_lms(user_id=uid, curso_id=curso["id"], nuevo_estado="completado", periodo_anio=periodo)
 
+    # Si este formulario pertenece a una campaña inter-agente y todos los convocados aprobaron, cerrar campaña
+    if aprobado == 1:
+        with get_db_connection() as conn:
+            camp = conn.execute(
+                "SELECT id FROM campanas_incidente WHERE formulario_id = ? AND estado != 'cerrada'",
+                (form_id,),
+            ).fetchone()
+            if camp:
+                tot_inv = conn.execute(
+                    "SELECT count(*) AS c FROM invitaciones_formulario WHERE form_id = ?",
+                    (form_id,),
+                ).fetchone()["c"]
+                tot_aprob = conn.execute(
+                    "SELECT count(DISTINCT user_id) AS c FROM respuestas_formulario WHERE form_id = ? AND aprobado = 1",
+                    (form_id,),
+                ).fetchone()["c"]
+                if tot_inv > 0 and tot_aprob >= tot_inv:
+                    conn.execute("UPDATE campanas_incidente SET estado = 'cerrada' WHERE id = ?", (camp["id"],))
+
+    temas_fallados = [
+        {"pregunta_id": d.get("pregunta_id"), "control_iso": d.get("control_iso", "A.3.17"), "pregunta": d.get("pregunta")}
+        for d in detalle_respuestas if d.get("es_correcta") is False
+    ]
+
     registrar_audit(
         user_id=uid,
         accion="responder_formulario_capacitacion",
@@ -384,10 +417,140 @@ def registrar_respuesta_formulario(
             "hash_sha256": hash_sha256,
             "submitted_at": now,
             "detalle": detalle_respuestas,
+            "temas_fallados": temas_fallados,
             "curso_completado": curso["titulo"] if (aprobado == 1 and curso) else None,
             "certificado": certificado_info,
             "certificado_download_url": certificado_info["download_url"] if certificado_info else None,
         },
+    }
+
+
+def generar_nivelacion_por_fallos(
+    form_id: str,
+    user_id: str,
+    solicitante_id: str = "admin",
+    base_url: str = PUBLIC_FORMS_BASE_URL,
+) -> Dict[str, Any]:
+    """
+    Crea una evaluación de refuerzo personalizada cubriendo los temas/controles
+    donde el usuario falló en una evaluación previa, genera su enlace nominal
+    y envía notificación por correo electrónico.
+    """
+    from mcp_externos.correo_mock import correo_enviar
+
+    with get_db_connection() as conn:
+        form_orig = conn.execute("SELECT * FROM formularios_capacitacion WHERE id = ?", (form_id,)).fetchone()
+        if not form_orig:
+            raise ValueError(f"Formulario origen no encontrado: {form_id}")
+        user = conn.execute(
+            "SELECT id, nombre, email, rol, facultad, COALESCE(sede, 'Sede Central') AS sede, COALESCE(modalidad_contrato, rol) AS modalidad_contrato FROM usuarios WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not user:
+            raise ValueError(f"Usuario no encontrado: {user_id}")
+        resp = conn.execute(
+            "SELECT * FROM respuestas_formulario WHERE form_id = ? AND user_id = ? AND id NOT LIKE 'resp_pre_%' ORDER BY submitted_at DESC LIMIT 1",
+            (form_id, user_id),
+        ).fetchone()
+
+    fallos_detalle = json.loads(resp["respuestas_json"]) if resp and resp.get("respuestas_json") else []
+    plan_q = generar_preguntas_nivelacion(
+        fallos_detalle=fallos_detalle,
+        estamento=user["rol"],
+        curso_id=form_orig.get("curso_id"),
+        seed_key=f"niv|{form_id}|{user_id}|{datetime.now().isoformat()}",
+    )
+
+    new_form_id = f"gform_niv_{uuid.uuid4().hex[:6]}"
+    periodo = int(form_orig.get("periodo_anio") or DEFAULT_PERIODO_ANIO)
+    now = datetime.now().isoformat()
+    controles_txt = ", ".join(plan_q["controles_reforzados"])
+    temas_txt = ", ".join(plan_q["temas_reforzados"])
+    titulo = f"Nivelación Dirigida ({controles_txt}): {user['nombre']}"
+    descripcion = (
+        f"Evaluación adaptativa de refuerzo generada por los fallos registrados en {form_id}. "
+        f"Temas cubiertos: {temas_txt}."
+    )
+
+    with get_db_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO formularios_capacitacion (
+                id, titulo, descripcion, curso_id, preguntas_json, destinatarios_json,
+                estado, puntaje_minimo, incidente_origen_id, periodo_anio, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'activo', ?, ?, ?, ?)
+            """,
+            (
+                new_form_id,
+                titulo,
+                descripcion,
+                form_orig.get("curso_id") or "f003",
+                json.dumps(plan_q["preguntas"], ensure_ascii=False),
+                json.dumps([user["email"]], ensure_ascii=False),
+                float(form_orig.get("puntaje_minimo") or 70.0),
+                form_orig.get("incidente_origen_id"),
+                periodo,
+                now,
+            ),
+        )
+
+    invitaciones = crear_invitaciones_y_links(new_form_id, [user["id"]], base_url=base_url)
+    enlace_personal = invitaciones[0]["url_personalizada"] if invitaciones else f"{base_url}/evaluacion/{new_form_id}"
+
+    # Asegurar que el curso asociado quede asignado si aún no existía
+    if form_orig.get("curso_id"):
+        today = datetime.now().strftime("%Y-%m-%d")
+        with get_db_connection() as conn:
+            asig = conn.execute(
+                "SELECT id FROM formacion_usuario WHERE user_id = ? AND formacion_id = ? AND periodo_anio = ?",
+                (user["id"], form_orig["curso_id"], periodo),
+            ).fetchone()
+            if not asig:
+                conn.execute(
+                    """
+                    INSERT INTO formacion_usuario (
+                        id, user_id, formacion_id, estado, fecha_asignacion,
+                        fecha_vencimiento, periodo_anio
+                    ) VALUES (?, ?, ?, 'pendiente', ?, ?, ?)
+                    """,
+                    (f"fu_{uuid.uuid4().hex[:8]}", user["id"], form_orig["curso_id"], today, today, periodo),
+                )
+
+    cuerpo = (
+        f"Estimado/a {user['nombre']} ({user['sede']} - {user['modalidad_contrato']}),\n\n"
+        f"Se ha generado una evaluación de nivelación adaptativa enfocada en los controles/temas que requieren refuerzo "
+        f"({controles_txt} · {temas_txt}) tras su intento previo en '{form_orig['titulo']}'.\n\n"
+        f"Acceda a su enlace nominal único:\n{enlace_personal}\n\n"
+        f"Atentamente,\nOficina PIMS UNSA - ISO/IEC 27701:2025"
+    )
+    correo_res = correo_enviar(
+        destinatarios=[user],
+        asunto=f"🎯 Evaluación de Nivelación PIMS ({controles_txt}) — {user['nombre']}",
+        cuerpo=cuerpo,
+        remitente_id=solicitante_id,
+    )
+
+    registrar_audit(
+        user_id=solicitante_id,
+        accion="generar_nivelacion_por_fallos",
+        detalle={
+            "form_origen": form_id,
+            "form_nivelacion": new_form_id,
+            "evaluado_id": user_id,
+            "temas_reforzados": plan_q["temas_reforzados"],
+            "controles_reforzados": plan_q["controles_reforzados"],
+        },
+    )
+
+    return {
+        "status": "success",
+        "form_id": new_form_id,
+        "titulo": titulo,
+        "temas_reforzados": plan_q["temas_reforzados"],
+        "controles_reforzados": plan_q["controles_reforzados"],
+        "enlace_personal": enlace_personal,
+        "ruta_evaluacion": f"/evaluacion/{new_form_id}?token={invitaciones[0]['token_acceso']}" if invitaciones else f"/evaluacion/{new_form_id}",
+        "correo_enviado": correo_res.get("enviados", 0),
     }
 
 
@@ -400,7 +563,9 @@ def obtener_resultados_formulario(form_id: str, base_url: str = PUBLIC_FORMS_BAS
 
         invitaciones = conn.execute(
             """
-            SELECT inv.*, u.nombre, u.rol, u.facultad
+            SELECT inv.*, u.nombre, u.rol, u.facultad,
+                   COALESCE(u.sede, 'Sede Central') AS sede,
+                   COALESCE(u.modalidad_contrato, u.rol) AS modalidad_contrato
             FROM invitaciones_formulario inv
             JOIN usuarios u ON inv.user_id = u.id
             WHERE inv.form_id = ?
@@ -411,10 +576,12 @@ def obtener_resultados_formulario(form_id: str, base_url: str = PUBLIC_FORMS_BAS
 
         respuestas = conn.execute(
             """
-            SELECT rf.*, u.nombre, u.email, u.rol, u.facultad
+            SELECT rf.*, u.nombre, u.email, u.rol, u.facultad,
+                   COALESCE(u.sede, 'Sede Central') AS sede,
+                   COALESCE(u.modalidad_contrato, u.rol) AS modalidad_contrato
             FROM respuestas_formulario rf
             JOIN usuarios u ON rf.user_id = u.id
-            WHERE rf.form_id = ?
+            WHERE rf.form_id = ? AND rf.id NOT LIKE 'resp_pre_%'
             ORDER BY rf.submitted_at DESC
             """,
             (form_id,),
@@ -474,6 +641,8 @@ def obtener_resultados_formulario(form_id: str, base_url: str = PUBLIC_FORMS_BAS
             "email": inv["email_destino"],
             "rol": inv["rol"],
             "facultad": inv["facultad"],
+            "sede": inv["sede"],
+            "modalidad_contrato": inv["modalidad_contrato"],
             "estado": inv["estado"],
             "respondido_at": inv["respondido_at"],
             "enlace_personal": f"{base_url}/evaluacion/{form_id}?token={inv['token_acceso']}",
@@ -489,6 +658,8 @@ def obtener_resultados_formulario(form_id: str, base_url: str = PUBLIC_FORMS_BAS
             "email": r["email"],
             "rol": r["rol"],
             "facultad": r["facultad"],
+            "sede": r["sede"],
+            "modalidad_contrato": r["modalidad_contrato"],
             "puntaje_obtenido": r["puntaje_obtenido"],
             "aprobado": bool(r["aprobado"]),
             "indice_percepcion": r["indice_percepcion"],
@@ -534,7 +705,8 @@ def listar_mis_evaluaciones(user_id: str, base_url: str = PUBLIC_FORMS_BASE_URL)
                    rf.puntaje_obtenido, rf.aprobado
             FROM invitaciones_formulario inv
             JOIN formularios_capacitacion fc ON inv.form_id = fc.id
-            LEFT JOIN respuestas_formulario rf ON rf.form_id = inv.form_id AND rf.user_id = inv.user_id
+            LEFT JOIN respuestas_formulario rf
+              ON rf.form_id = inv.form_id AND rf.user_id = inv.user_id AND rf.id NOT LIKE 'resp_pre_%'
             WHERE inv.user_id = ?
             ORDER BY fc.periodo_anio DESC, inv.estado ASC, inv.enviado_at DESC
             """,

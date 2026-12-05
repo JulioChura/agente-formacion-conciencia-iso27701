@@ -50,6 +50,22 @@
             Curso completado automáticamente en el PIMS y LMS: <strong>{{ resultadoFinal.curso_completado }}</strong>
           </div>
 
+          <div
+            v-else-if="!resultadoFinal.aprobado && (resultadoFinal.temas_fallados || []).length"
+            class="eval-error"
+            style="margin-top: 12px; padding: 12px; border-radius: 8px;"
+          >
+            <strong>Temas y controles que requieren refuerzo (fallos detectados):</strong>
+            <ul style="margin: 6px 0 0 18px;">
+              <li v-for="(tf, idx) in resultadoFinal.temas_fallados" :key="idx">
+                <strong>{{ tf.control_iso || 'A.3.17' }}:</strong> {{ tf.pregunta }}
+              </li>
+            </ul>
+            <p class="eval-meta" style="margin-top: 8px;">
+              El DPO o tu Jefatura pueden generarte desde <em>Evaluaciones → Resultados → Generar Refuerzo</em> una nueva evaluación adaptativa enfocada en estos temas.
+            </p>
+          </div>
+
           <div v-if="resultadoFinal.certificado_download_url" style="margin-top: 14px;">
             <button class="eval-btn-primary" @click="descargarCertificado">
               Descargar Certificado PDF Oficial (SHA-256)
@@ -177,6 +193,7 @@ async function enviarRespuestas() {
     const token = route.query.token ? String(route.query.token) : tokenAcceso.value;
     const data = await api.responderFormulario(formId, respuestas.value, route.query.token ? token : null);
     resultadoFinal.value = data.resultado;
+    localStorage.setItem('pims_last_eval_update', String(Date.now()));
   } catch (err) {
     errorMsg.value = err.message;
   } finally {

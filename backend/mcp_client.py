@@ -118,6 +118,20 @@ class MCPClient:
                     solicitante_id=args.get("solicitante_id", "admin"),
                 )
 
+            elif tool_name == "consultar_comparativa_pims":
+                return mcp_server.consultar_comparativa_pims(
+                    anio=args.get("anio"),
+                    sede=args.get("sede"),
+                    dimension=args.get("dimension", "general"),
+                )
+
+            elif tool_name == "segmentar_responsables_estatus":
+                return mcp_server.segmentar_responsables_estatus(
+                    anio=args.get("anio"),
+                    sede=args.get("sede"),
+                    curso_id=args.get("curso_id"),
+                )
+
             # Herramientas de MCPs Externos directas
             elif tool_name == "consultar_pii":
                 if AGENT_MODE == "orchestrator":

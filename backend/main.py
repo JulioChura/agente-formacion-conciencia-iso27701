@@ -237,14 +237,30 @@ async def chat_endpoint(req: ChatMessageRequest, user: dict = Depends(get_curren
                 eliminar_accion_pendiente(conversacion_id)
                 pending = None
 
-            # 2. Caso normal: Ejecutar el grafo de LangGraph
+            # 2. Caso normal: cargar historial reciente y ejecutar el grafo de LangGraph
+            from langchain_core.messages import AIMessage as _LCAIMessage
+            with get_db_connection() as conn:
+                hist_rows = conn.execute(
+                    "SELECT rol, contenido FROM mensajes WHERE conversacion_id = ? ORDER BY id DESC LIMIT 6",
+                    (conversacion_id,),
+                ).fetchall()
+            hist_msgs = []
+            for hr in reversed(hist_rows):
+                if hr["rol"] == "user":
+                    hist_msgs.append(HumanMessage(content=hr["contenido"]))
+                else:
+                    hist_msgs.append(_LCAIMessage(content=hr["contenido"]))
+            if not hist_msgs:
+                hist_msgs = [HumanMessage(content=user_msg_text)]
+
             initial_state = {
-                "messages": [HumanMessage(content=user_msg_text)],
+                "messages": hist_msgs,
                 "user_id": user["id"],
                 "user_rol": user["rol"],
                 "user_facultad": user.get("facultad"),
                 "conversacion_id": conversacion_id,
                 "intent": "consulta_estado",
+                "nodo_destino": None,
                 "rag_context": [],
                 "tool_name": None,
                 "tool_args": None,
@@ -433,6 +449,7 @@ def listar_correos_admin(user: dict = Depends(get_current_user)):
 async def obtener_matriz_brechas_endpoint(
     rol: Optional[str] = None,
     anio: Optional[int] = None,
+    sede: Optional[str] = None,
     user: dict = Depends(get_current_user)
 ):
     """
@@ -441,13 +458,13 @@ async def obtener_matriz_brechas_endpoint(
     """
     from brechas import obtener_o_generar_diagnostico_ia, calcular_matriz_brechas
     try:
-        if rol:
-            return calcular_matriz_brechas(rol_filtro=rol, anio=anio)
+        if rol or (sede and sede.strip().lower() not in ("", "todas")):
+            return calcular_matriz_brechas(rol_filtro=rol, anio=anio, sede_filtro=sede)
         data = await obtener_o_generar_diagnostico_ia(force_refresh=False, solicitante_id=user["id"], anio=anio)
         return data
     except Exception as e:
         logger.error(f"Error obteniendo matriz de brechas: {e}", exc_info=True)
-        return calcular_matriz_brechas(rol_filtro=rol, anio=anio)
+        return calcular_matriz_brechas(rol_filtro=rol, anio=anio, sede_filtro=sede)
 
 @app.post("/dashboard/brechas/diagnosticar")
 async def forzar_diagnostico_brechas_ia(anio: Optional[int] = None, user: dict = Depends(get_current_user)):
@@ -565,7 +582,8 @@ async def listar_formularios_capacitacion(anio: Optional[int] = None, user: dict
                 "SELECT count(*) AS c FROM invitaciones_formulario WHERE form_id = ?", (f["id"],)
             ).fetchone()["c"]
             resps = conn.execute(
-                "SELECT puntaje_obtenido, aprobado FROM respuestas_formulario WHERE form_id = ?", (f["id"],)
+                "SELECT puntaje_obtenido, aprobado FROM respuestas_formulario WHERE form_id = ? AND id NOT LIKE 'resp_pre_%'",
+                (f["id"],)
             ).fetchall()
             f["total_invitados"] = inv_count
             f["total_respondidos"] = len(resps)
@@ -654,6 +672,26 @@ async def ver_resultados_formulario(form_id: str, user: dict = Depends(get_curre
     from formularios_service import obtener_resultados_formulario
     try:
         return obtener_resultados_formulario(form_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/formularios/{form_id}/nivelacion/{target_user_id}")
+async def crear_evaluacion_nivelacion_usuario(
+    form_id: str,
+    target_user_id: str,
+    user: dict = Depends(get_current_user),
+):
+    """Genera una evaluación adaptativa cubriendo los temas/controles fallados por el usuario."""
+    if user["rol"] not in ("admin", "jefe", "auditor"):
+        raise HTTPException(status_code=403, detail="Solo DPO o Jefaturas pueden generar evaluaciones de nivelación.")
+    from formularios_service import generar_nivelacion_por_fallos
+    try:
+        return generar_nivelacion_por_fallos(
+            form_id=form_id,
+            user_id=target_user_id,
+            solicitante_id=user["id"],
+        )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -816,6 +854,32 @@ async def exportar_plan_capacitacion_endpoint(
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=res["archivo"],
     )
+
+
+@app.get("/exportar/muestra-registro")
+async def exportar_muestra_registro_endpoint(
+    anio: Optional[int] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Exporta 1 muestra de Registro de Capacitación y Evaluaciones con cabecera + 3 filas coherentes (Issue #6)."""
+    from exportador import exportar_muestra_registro_docx
+    res = exportar_muestra_registro_docx(anio=anio, solicitante_id=user["id"])
+    return FileResponse(
+        res["archivo_url"],
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=res["archivo"],
+    )
+
+
+@app.get("/dashboard/comparativa")
+async def obtener_comparativa_pims_endpoint(
+    anio: Optional[int] = None,
+    sede: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Endpoint comparativo 2024-2026: Sedes/Filiales, Docentes vs CAS y Pre vs Post capacitación."""
+    from mcp_server import consultar_comparativa_pims
+    return consultar_comparativa_pims(anio=anio, sede=sede)
 
 
 @app.get("/exportar/brechas")

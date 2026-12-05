@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
-from config import DEFAULT_PERIODO_ANIO
+from config import DEFAULT_PERIODO_ANIO, SEDES_UNSA
 from db import get_db_connection, registrar_audit
 from llm_service import LLMService
 
@@ -202,17 +202,19 @@ REQUISITOS_ROL_ISO = {
 def calcular_matriz_brechas(
     rol_filtro: Optional[str] = None,
     anio: Optional[int] = None,
-    incluir_evolucion: bool = True
+    incluir_evolucion: bool = True,
+    sede_filtro: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Calcula matemáticamente la Matriz de Brechas de Competencia por Rol (Skill Gap Analysis)
     cruzando los usuarios registrados en SQLite con las formaciones obligatorias y sus estados
-    por periodo anual (2024-2026), conforme a ISO/IEC 27701:2025 Cláusula 7.2 y Control A.3.17.
+    por periodo anual (2024-2026), con soporte de filtro opcional por Sede / Filial UNSA.
     """
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
+    sede_norm = sede_filtro.strip() if (sede_filtro and sede_filtro.strip().lower() not in ("", "todas")) else None
     with get_db_connection() as conn:
         usuarios_todos = conn.execute(
-            "SELECT id, nombre, email, rol, facultad, departamento, created_at FROM usuarios WHERE activo = 1"
+            "SELECT id, nombre, email, rol, facultad, departamento, COALESCE(sede, 'Sede Central') AS sede, COALESCE(modalidad_contrato, 'Docente') AS modalidad_contrato, created_at FROM usuarios WHERE activo = 1"
         ).fetchall()
         usuarios_todos = [
             u for u in usuarios_todos
@@ -224,9 +226,11 @@ def calcular_matriz_brechas(
             (periodo,)
         ).fetchall()
 
-        respuestas_raw = conn.execute(
+        respuestas_todas = conn.execute(
             """
-            SELECT rf.user_id, rf.puntaje_obtenido, rf.aprobado, fc.curso_id, u.rol
+            SELECT rf.user_id, rf.puntaje_obtenido, rf.aprobado, COALESCE(rf.fase_evaluacion, 'post') AS fase_evaluacion,
+                   fc.curso_id, u.rol, COALESCE(u.sede, 'Sede Central') AS sede,
+                   COALESCE(u.modalidad_contrato, 'Docente') AS modalidad_contrato
             FROM respuestas_formulario rf
             JOIN formularios_capacitacion fc ON rf.form_id = fc.id
             JOIN usuarios u ON rf.user_id = u.id
@@ -239,6 +243,17 @@ def calcular_matriz_brechas(
     asignaciones_map = {}
     for a in asignaciones_raw:
         asignaciones_map[(a["user_id"], a["formacion_id"])] = a
+
+    usuarios_institucionales = list(usuarios_todos)
+    respuestas_institucionales_post = [r for r in respuestas_todas if r["fase_evaluacion"] != "pre"]
+    respuestas_institucionales_pre = [r for r in respuestas_todas if r["fase_evaluacion"] == "pre"]
+
+    if sede_norm:
+        usuarios_todos = [u for u in usuarios_todos if (u.get("sede") or "Sede Central") == sede_norm]
+        respuestas_todas = [r for r in respuestas_todas if (r.get("sede") or "Sede Central") == sede_norm]
+
+    respuestas_raw = [r for r in respuestas_todas if r["fase_evaluacion"] != "pre"]
+    respuestas_pre = [r for r in respuestas_todas if r["fase_evaluacion"] == "pre"]
 
     respuestas_por_rol: Dict[str, List[Dict[str, Any]]] = {}
     for r in respuestas_raw:
@@ -293,6 +308,8 @@ def calcular_matriz_brechas(
                         "nombre": u["nombre"],
                         "email": u["email"],
                         "facultad": u["facultad"],
+                        "sede": u.get("sede") or "Sede Central",
+                        "modalidad_contrato": u.get("modalidad_contrato") or u.get("rol"),
                         "curso_id": c_id,
                         "curso_titulo": curso_req["titulo"],
                         "estado": "sin_asignar",
@@ -309,6 +326,8 @@ def calcular_matriz_brechas(
                         "nombre": u["nombre"],
                         "email": u["email"],
                         "facultad": u["facultad"],
+                        "sede": u.get("sede") or "Sede Central",
+                        "modalidad_contrato": u.get("modalidad_contrato") or u.get("rol"),
                         "curso_id": c_id,
                         "curso_titulo": curso_req["titulo"],
                         "estado": "vencido",
@@ -322,6 +341,8 @@ def calcular_matriz_brechas(
                         "nombre": u["nombre"],
                         "email": u["email"],
                         "facultad": u["facultad"],
+                        "sede": u.get("sede") or "Sede Central",
+                        "modalidad_contrato": u.get("modalidad_contrato") or u.get("rol"),
                         "curso_id": c_id,
                         "curso_titulo": curso_req["titulo"],
                         "estado": "pendiente",
@@ -383,6 +404,8 @@ def calcular_matriz_brechas(
                     "nombre": p["nombre"],
                     "email": p["email"],
                     "facultad": p["facultad"],
+                    "sede": p.get("sede") or "Sede Central",
+                    "modalidad_contrato": p.get("modalidad_contrato") or "",
                     "cursos_pendientes": []
                 }
             usuarios_afectados_unicos[uid]["cursos_pendientes"].append({
@@ -438,6 +461,69 @@ def calcular_matriz_brechas(
         if total_respuestas > 0 else None
     )
 
+    pre_avg = round(sum(r["puntaje_obtenido"] for r in respuestas_pre) / len(respuestas_pre), 1) if respuestas_pre else None
+    post_avg = puntaje_eval_global
+    mejora_pre_post = round(post_avg - pre_avg, 1) if (pre_avg is not None and post_avg is not None) else None
+
+    pre_post_por_estamento = {}
+    for rk_code, rk_label in (("docente", "Docentes"), ("administrativo", "Administrativos / CAS")):
+        p_sub = [r["puntaje_obtenido"] for r in respuestas_pre if r["rol"] == rk_code]
+        q_sub = [r["puntaje_obtenido"] for r in respuestas_raw if r["rol"] == rk_code]
+        p_m = round(sum(p_sub) / len(p_sub), 1) if p_sub else None
+        q_m = round(sum(q_sub) / len(q_sub), 1) if q_sub else None
+        pre_post_por_estamento[rk_code] = {
+            "etiqueta": rk_label,
+            "pre_promedio": p_m,
+            "post_promedio": q_m,
+            "mejora_pts": round(q_m - p_m, 1) if (p_m is not None and q_m is not None) else None,
+        }
+
+    por_sede = []
+    for sede_nombre in SEDES_UNSA:
+        u_sede = [u for u in usuarios_institucionales if (u.get("sede") or "Sede Central") == sede_nombre]
+        s_exig = sum(len(REQUISITOS_ROL_ISO[u["rol"]]["cursos_obligatorios"]) for u in u_sede if u["rol"] in REQUISITOS_ROL_ISO)
+        s_comp = 0
+        s_venc = 0
+        for u in u_sede:
+            for c_req in REQUISITOS_ROL_ISO.get(u["rol"], {}).get("cursos_obligatorios", []):
+                a = asignaciones_map.get((u["id"], c_req["id"]))
+                if a:
+                    if a["estado"] == "completado":
+                        s_comp += 1
+                    elif a["estado"] == "vencido":
+                        s_venc += 1
+        s_cumpl = round((s_comp / s_exig) * 100, 1) if s_exig > 0 else 100.0
+        s_pre = [r["puntaje_obtenido"] for r in respuestas_institucionales_pre if r["sede"] == sede_nombre]
+        s_post = [r["puntaje_obtenido"] for r in respuestas_institucionales_post if r["sede"] == sede_nombre]
+        por_sede.append({
+            "sede": sede_nombre,
+            "usuarios": len(u_sede),
+            "exigencias": s_exig,
+            "completados": s_comp,
+            "vencidos": s_venc,
+            "cumplimiento_pct": s_cumpl,
+            "gap_pct": round(100.0 - s_cumpl, 1),
+            "pre_promedio": round(sum(s_pre) / len(s_pre), 1) if s_pre else None,
+            "post_promedio": round(sum(s_post) / len(s_post), 1) if s_post else None,
+        })
+
+    doc_role = next((r for r in matriz_roles if r["rol"] == "docente"), None)
+    adm_role = next((r for r in matriz_roles if r["rol"] == "administrativo"), None)
+    cas_users = [u for u in usuarios_todos if "cas" in (u.get("modalidad_contrato") or "").lower()]
+    comparativa_docentes_cas = {
+        "docentes": {
+            "usuarios": doc_role["total_usuarios"] if doc_role else 0,
+            "cumplimiento_pct": doc_role["cumplimiento_pct"] if doc_role else 0.0,
+            "gap_pct": doc_role["gap_pct"] if doc_role else 0.0,
+        },
+        "administrativos_cas": {
+            "usuarios": adm_role["total_usuarios"] if adm_role else 0,
+            "cas_total": len(cas_users),
+            "cumplimiento_pct": adm_role["cumplimiento_pct"] if adm_role else 0.0,
+            "gap_pct": adm_role["gap_pct"] if adm_role else 0.0,
+        },
+    }
+
     evolucion = []
     if incluir_evolucion:
         for y in (2024, 2025, 2026):
@@ -453,7 +539,7 @@ def calcular_matriz_brechas(
                     "eficacia_evaluaciones_pct": eficacia_eval_global,
                 })
             else:
-                hist = calcular_matriz_brechas(rol_filtro=rol_filtro, anio=y, incluir_evolucion=False)
+                hist = calcular_matriz_brechas(rol_filtro=rol_filtro, anio=y, incluir_evolucion=False, sede_filtro=sede_norm)
                 hk = hist["kpis"]
                 evolucion.append({
                     "anio": y,
@@ -470,6 +556,7 @@ def calcular_matriz_brechas(
     return {
         "status": "success",
         "periodo_anio": periodo,
+        "sede_filtro": sede_norm or "Todas",
         "ciclo_vigente": DEFAULT_PERIODO_ANIO,
         "es_ciclo_historico": es_ciclo_historico,
         "medidas_correctivas_habilitadas": not es_ciclo_historico,
@@ -495,7 +582,20 @@ def calcular_matriz_brechas(
             "total_evaluaciones_respondidas": total_respuestas,
             "eficacia_evaluaciones_pct": eficacia_eval_global,
             "puntaje_promedio_evaluaciones": puntaje_eval_global,
+            "pre_promedio_pct": pre_avg,
+            "post_promedio_pct": post_avg,
+            "mejora_pre_post_pts": mejora_pre_post,
         },
+        "evolucion_pre_post": {
+            "pre_promedio": pre_avg,
+            "post_promedio": post_avg,
+            "mejora_pts": mejora_pre_post,
+            "total_pre": len(respuestas_pre),
+            "total_post": len(respuestas_raw),
+            "por_estamento": pre_post_por_estamento,
+        },
+        "por_sede": por_sede,
+        "comparativa_docentes_cas": comparativa_docentes_cas,
         "roles": matriz_roles,
         "evolucion_historica": evolucion,
         "timestamp": datetime.now().isoformat()
@@ -532,7 +632,8 @@ def _sanear_dictamen_brechas(dictamen: Dict[str, Any], matriz_data: Dict[str, An
 async def obtener_o_generar_diagnostico_ia(
     force_refresh: bool = False,
     solicitante_id: str = "admin",
-    anio: Optional[int] = None
+    anio: Optional[int] = None,
+    sede_filtro: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Obtiene el último dictamen oficial de la IA sobre la matriz de brechas o genera uno nuevo
@@ -540,7 +641,7 @@ async def obtener_o_generar_diagnostico_ia(
     conforme al requisito de información documentada de ISO/IEC 27701:2025 Cláusula 7.2.
     """
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
-    matriz_data = calcular_matriz_brechas(anio=periodo)
+    matriz_data = calcular_matriz_brechas(anio=periodo, sede_filtro=sede_filtro)
 
     with get_db_connection() as conn:
         # Verificar si hay una evaluación previa reciente en la BD para el periodo

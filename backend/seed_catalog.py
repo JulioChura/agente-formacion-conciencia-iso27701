@@ -1,6 +1,13 @@
 SEED = 20260211
 DEMO_PASSWORD = "demo123"
 
+SEDES_UNSA = [
+    "Sede Central",
+    "Filial Camaná",
+    "Filial Mollendo",
+    "Filial El Pedregal",
+]
+
 FIRST_NAMES = [
     "José", "María", "Carlos", "Ana", "Luis", "Carla", "Diego", "Valeria",
     "Andrés", "Lucía", "Jorge", "Patricia", "Ricardo", "Silvia", "Fernando",
@@ -75,10 +82,29 @@ EXISTING_USERS = [
     ("nuevo3", "nuevo3@unsa.edu.pe", "nuevo3", "Diego Paredes", "administrativo", "Administración Central", "RRHH", 1, 12),
     ("nuevo4", "nuevo4@unsa.edu.pe", "nuevo4", "Valeria Núñez", "administrativo", "Administración Central", "Biblioteca", 1, 9),
     ("nuevo5", "nuevo5@unsa.edu.pe", "nuevo5", "Andrés Quispe", "docente", "Derecho", "Derecho Público", 1, 7),
-    ("jchuraaca", "jchuraaca@unsa.edu.pe", "admin", "Julio Chura (UNSA)", "jefe", "Ingeniería", "Sistemas", 1, 520),
-    ("juliochura68", "juliochura68@gmail.com", "admin", "Julio Chura", "admin", "Ingeniería", "Sistemas", 1, 200),
-    ("churajulio68", "churajulio68@gmail.com", "admin", "Julio Chura Acero", "docente", "Ingeniería", "Sistemas", 1, 200),
+    ("jchuraaca", "jchuraaca@unsa.edu.pe", "admin", "Julio Chura (Sede Central - Jefe)", "jefe", "Ingeniería", "Sistemas", 1, 520),
+    ("juliochura68", "juliochura68@gmail.com", "admin", "Julio Chura (Sede Central - DPO)", "admin", "Ingeniería", "Sistemas", 1, 200),
+    ("churajulio68", "churajulio68@gmail.com", "admin", "Julio Chura Acero — Filial Mollendo", "docente", "Ingeniería", "Sistemas", 1, 200),
+    # Usuarios sintéticos trazables por Sede / Filial y Régimen (Demostración PIMS)
+    ("usuario.docente.camana", "docente.camana@unsa.edu.pe", "demo123", "UsuarioDocenteCamana — Carlos Huamán", "docente", "Ingeniería", "Sistemas", 1, 650),
+    ("usuario.cas.mollendo", "cas.mollendo@unsa.edu.pe", "demo123", "UsuarioCASMollendo — Julio Chura Filial", "administrativo", "Administración Central", "Registros Académicos", 1, 580),
+    ("usuario.docente.pedregal", "docente.pedregal@unsa.edu.pe", "demo123", "UsuarioDocentePedregal — Ana Condori", "docente", "Medicina", "Enfermería", 1, 500),
+    ("usuario.cas.camana", "cas.camana@unsa.edu.pe", "demo123", "UsuarioCASCamana — Rosa Apaza", "administrativo", "Administración Central", "Bienestar Universitario", 1, 470),
+    ("usuario.jefe.mollendo", "jefe.mollendo@unsa.edu.pe", "demo123", "UsuarioJefeMollendo — Marco Zea", "jefe", "Derecho", "Derecho Público", 1, 510),
+    ("usuario.cas.central", "cas.central@unsa.edu.pe", "demo123", "UsuarioCASCentral — Sofía Pinto", "administrativo", "Rectorado", "Secretaría General", 1, 430),
 ]
+
+TRACEABLE_SEDE_MODALIDAD = {
+    "jchuraaca": ("Sede Central", "Jefatura / Dirección"),
+    "juliochura68": ("Sede Central", "Gestión TI / DPO"),
+    "churajulio68": ("Filial Mollendo", "Docente Nombrado"),
+    "usuario.docente.camana": ("Filial Camaná", "Docente Nombrado"),
+    "usuario.cas.mollendo": ("Filial Mollendo", "Administrativo CAS"),
+    "usuario.docente.pedregal": ("Filial El Pedregal", "Docente Contratado"),
+    "usuario.cas.camana": ("Filial Camaná", "Administrativo CAS"),
+    "usuario.jefe.mollendo": ("Filial Mollendo", "Jefatura / Dirección"),
+    "usuario.cas.central": ("Sede Central", "Administrativo CAS"),
+}
 
 UNASSIGNED_BASE = {"nuevo1", "nuevo2", "nuevo3", "nuevo4", "nuevo5"}
 

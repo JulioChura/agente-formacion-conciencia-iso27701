@@ -5,7 +5,7 @@ import math
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
-from config import DEFAULT_PERIODO_ANIO
+from config import DEFAULT_PERIODO_ANIO, SEDES_UNSA
 from db import get_db_connection, registrar_audit
 from llm_service import LLMService
 
@@ -74,7 +74,7 @@ def calcular_radar_cobertura(
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         # 1. Padrón de usuarios vigentes en el periodo
-        query_users = "SELECT id, nombre, email, rol, facultad, departamento, created_at FROM usuarios WHERE activo = 1"
+        query_users = "SELECT id, nombre, email, rol, facultad, departamento, sede, modalidad_contrato, created_at FROM usuarios WHERE activo = 1"
         params_u = []
         if facultad_filtro and facultad_filtro != "todas":
             query_users += " AND facultad = ?"
@@ -347,10 +347,32 @@ def calcular_radar_cobertura(
                     "personal_auditado": rk_prev["total_personal_auditado"],
                 })
 
+    radar_sedes: List[Dict[str, Any]] = []
+    for sede_n in SEDES_UNSA:
+        u_sede = [u for u in usuarios_todos if (u.get("sede") or "Sede Central") == sede_n]
+        p_sede = len(u_sede)
+        if p_sede > 0:
+            i_sede = sum(1 for u in u_sede if u["id"] in asignaciones_por_usuario)
+            c_sede = sum(1 for u in u_sede if any(a["estado"] == "completado" for a in asignaciones_por_usuario.get(u["id"], [])))
+            cob_s = round((i_sede / p_sede) * 100, 1)
+            efi_s = round((c_sede / p_sede) * 100, 1)
+        else:
+            i_sede = c_sede = 0
+            cob_s = efi_s = 0.0
+        radar_sedes.append({
+            "sede": sede_n,
+            "padron_total": p_sede,
+            "inscritos": i_sede,
+            "completados": c_sede,
+            "cobertura_pct": cob_s,
+            "eficacia_pct": efi_s,
+        })
+
     return {
         "periodo_anio": periodo,
         "ciclo_vigente": DEFAULT_PERIODO_ANIO,
         "es_ciclo_historico": periodo < DEFAULT_PERIODO_ANIO,
+        "sedes": radar_sedes,
         "kpis": {
             "cobertura_global_pct": cobertura_global_pct,
             "eficacia_global_pct": eficacia_global_pct,

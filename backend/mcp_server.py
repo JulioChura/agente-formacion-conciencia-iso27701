@@ -60,6 +60,16 @@ def gestionar_alta_formacion(user_id: str, formacion_id: str, anio: Optional[int
 
         if asignacion:
             asignacion_id = asignacion["id"]
+            if asignacion["estado"] == "completado":
+                return {
+                    "status": "success",
+                    "skipped": True,
+                    "asignacion_id": asignacion_id,
+                    "usuario": user["nombre"],
+                    "curso": curso["titulo"],
+                    "estado": "completado",
+                    "mensaje": f"El usuario '{user['nombre']}' ya completó '{curso['titulo']}' en el ciclo {periodo}.",
+                }
             conn.execute(
                 """
                 UPDATE formacion_usuario
@@ -275,44 +285,21 @@ def crear_formulario_capacitacion(
     para identificar exactamente qué persona responde y calificar automáticamente.
     """
     from formularios_service import crear_invitaciones_y_links
+    from question_bank import mezclar_opciones_preguntas, obtener_preguntas_para_formulario
 
     form_id = f"gform_{uuid.uuid4().hex[:8]}"
     now = datetime.now().isoformat()
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
 
-    preguntas_default = [
-        {
-            "id": "p1",
-            "tipo": "opcion_multiple",
-            "pregunta": "¿Cuál es el plazo máximo según el D.S. 016-2024-JUS para notificar una brecha de seguridad a la Autoridad Nacional de Protección de Datos Personales?",
-            "opciones": ["24 horas", "48 horas", "72 horas", "5 días hábiles"],
-            "respuesta_correcta": "24 horas",
-            "control_iso": "A.3.11"
-        },
-        {
-            "id": "p2",
-            "tipo": "opcion_multiple",
-            "pregunta": "Bajo la norma ISO/IEC 27701:2025 y la Ley N° 29733, ¿qué derechos comprende la sigla ARCO?",
-            "opciones": [
-                "Acceso, Rectificación, Cancelación y Oposición",
-                "Autorización, Registro, Control y Operación",
-                "Almacenamiento, Respaldo, Cifrado y Organización"
-            ],
-            "respuesta_correcta": "Acceso, Rectificación, Cancelación y Oposición",
-            "control_iso": "A.3.17"
-        },
-        {
-            "id": "p3",
-            "tipo": "escala",
-            "pregunta": "¿Qué tan preparado se considera para detectar ataques de phishing y correos fraudulentos dirigidos a su cuenta institucional @unsa.edu.pe?",
-            "escala_min": 1,
-            "escala_max": 5,
-            "etiqueta_min": "Muy vulnerable",
-            "etiqueta_max": "Totalmente preparado",
-            "control_iso": "A.3.17"
-        }
-    ]
-    preguntas_finales = preguntas if preguntas and len(preguntas) > 0 else preguntas_default
+    if preguntas and len(preguntas) > 0:
+        preguntas_finales = mezclar_opciones_preguntas(preguntas, seed_key=form_id)
+    else:
+        preguntas_finales = obtener_preguntas_para_formulario(
+            curso_id=curso_id or "f003",
+            seed_key=form_id,
+            total_gradables=4,
+            incluir_escala=True,
+        )
     destinatarios_finales = destinatarios or []
 
     with get_db_connection() as conn:
@@ -382,6 +369,7 @@ def programar_evento_calendario(
     enlace_reunion: Optional[str] = None,
     solicitante_id: str = "admin",
     anio: Optional[int] = None,
+    notificar_correo: bool = False,
 ) -> dict:
     """
     Programa un evento en el calendario institucional, genera enlaces directos 1-clic
@@ -484,6 +472,33 @@ def programar_evento_calendario(
         solicitante_id=solicitante_id,
     )
 
+    # Notificar por correo solo si se invoca directo sin pasar por actions.agendar_calendario
+    correos_enviados_cal = 0
+    if notificar_correo and asistencias_links:
+        cuerpos_cal = {}
+        dest_cal = []
+        for al in asistencias_links:
+            dest_cal.append({"id": al["user_id"], "nombre": al["nombre"], "email": al["email"]})
+            cuerpos_cal[al["user_id"]] = (
+                f"Estimado/a {al['nombre']},\n\n"
+                f"Se ha programado su participación en la siguiente actividad formativa del PIMS UNSA:\n"
+                f"• Actividad: {titulo}\n"
+                f"• Fecha y hora: {fecha_inicio} ({duracion_minutos} minutos)\n"
+                f"• Ubicación / Enlace: {ubicacion} ({link})\n\n"
+                f"Confirme su asistencia directamente desde el portal Evaluaciones y Calendario "
+                f"o usando su enlace nominal: {PUBLIC_FORMS_BASE_URL}/evaluaciones\n\n"
+                f"Atentamente,\nOficina PIMS UNSA - ISO/IEC 27701:2025"
+            )
+            cuerpos_cal[al["email"]] = cuerpos_cal[al["user_id"]]
+        res_mail = correo_enviar(
+            destinatarios=dest_cal,
+            asunto=f"📅 Convocatoria PIMS: {titulo}",
+            cuerpo=f"Se ha programado '{titulo}' para el {fecha_inicio}. Enlace: {link}",
+            remitente_id=solicitante_id,
+            cuerpos_personalizados=cuerpos_cal,
+        )
+        correos_enviados_cal = res_mail.get("enviados", 0)
+
     registrar_audit(
         user_id=solicitante_id,
         accion="programar_evento_calendario",
@@ -492,6 +507,7 @@ def programar_evento_calendario(
             "titulo": titulo,
             "fecha_inicio": fecha_inicio,
             "asistentes": len(asistentes_finales),
+            "correos_enviados": correos_enviados_cal,
             "ics_evidencia_id": ics_info["evidencia_id"],
         }
     )
@@ -512,8 +528,9 @@ def programar_evento_calendario(
         "total_asistentes": len(asistentes_finales),
         "asistentes": asistentes_finales,
         "asistencias_links": asistencias_links,
+        "correos_enviados": correos_enviados_cal,
         "recordatorio": "15 minutos antes por notificación push, calendario y correo",
-        "mensaje": f"Evento '{titulo}' agendado en el calendario para {fecha_inicio}."
+        "mensaje": f"Evento '{titulo}' agendado para {fecha_inicio} y citación enviada por correo a {correos_enviados_cal} participante(s)."
     }
 
 # ==============================================================================
@@ -665,6 +682,8 @@ def enviar_correo_masivo(
         "lote_id": lote_id,
         "total": len(usuarios),
         "enviados": resultado_correo.get("enviados", 0),
+        "fisico_enviados": resultado_correo.get("fisico_enviados", 0),
+        "fisico_errores": resultado_correo.get("fisico_errores", []),
         "fallidos": resultado_correo.get("fallidos", 0),
         "asunto": asunto,
         "destinatarios_nombres": [u["nombre"] for u in usuarios]
@@ -759,6 +778,9 @@ def exportar_documento_pims(
 
     if tipo_documento == "plan_capacitacion":
         return exportar_plan_capacitacion_docx(anio=anio, solicitante_id=solicitante_id)
+    if tipo_documento == "muestra_registro":
+        from exportador import exportar_muestra_registro_docx
+        return exportar_muestra_registro_docx(anio=anio, solicitante_id=solicitante_id)
     if tipo_documento == "informe_brechas":
         return exportar_informe_brechas_pdf(anio=anio, solicitante_id=solicitante_id)
     if tipo_documento == "registro_formulario":
@@ -766,6 +788,194 @@ def exportar_documento_pims(
             return {"status": "error", "message": "Se requiere referencia_id (form_id) para exportar registro."}
         return exportar_registro_formulario_pdf(form_id=referencia_id, solicitante_id=solicitante_id)
     return {"status": "error", "message": f"Tipo de documento no soportado: {tipo_documento}"}
+
+
+# ==============================================================================
+# HERRAMIENTA 13 (DEMO 1): consultar_comparativa_pims (2024-2026 / Sedes / CAS / Pre-Post)
+# ==============================================================================
+@mcp.tool()
+def consultar_comparativa_pims(
+    anio: Optional[int] = None,
+    sede: Optional[str] = None,
+    dimension: str = "general",
+) -> dict:
+    """
+    Responde consultas complejas e históricas (2024-2026) comparando Sede Central vs. Filiales
+    (Camaná, Mollendo, El Pedregal), Docentes vs. Administrativos/CAS y evolución Pre vs. Post capacitación.
+    """
+    from brechas import calcular_matriz_brechas
+    from radar import calcular_radar_cobertura
+    from heatmap import calcular_mapa_calor
+
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
+    mb = calcular_matriz_brechas(anio=periodo, incluir_evolucion=True)
+    rad = calcular_radar_cobertura(anio=periodo, incluir_evolucion=False)
+    hm = calcular_mapa_calor(anio=periodo, incluir_evolucion=False)
+
+    # Pre vs Post por ciclo 2024-2026
+    pre_post_ciclos = []
+    for yr in (2024, 2025, 2026):
+        b_yr = mb if yr == periodo else calcular_matriz_brechas(anio=yr, incluir_evolucion=False)
+        pp = b_yr.get("evolucion_pre_post", {})
+        pre_post_ciclos.append({
+            "anio": yr,
+            "cumplimiento_pct": b_yr["kpis"]["cumplimiento_global_pct"],
+            "gap_pct": b_yr["kpis"]["gap_promedio_pct"],
+            "pre_promedio": pp.get("pre_promedio"),
+            "post_promedio": pp.get("post_promedio"),
+            "mejora_pts": pp.get("mejora_pts"),
+            "docentes_cumpl_pct": b_yr.get("comparativa_docentes_cas", {}).get("docentes", {}).get("cumplimiento_pct"),
+            "admin_cas_cumpl_pct": b_yr.get("comparativa_docentes_cas", {}).get("administrativos_cas", {}).get("cumplimiento_pct"),
+        })
+
+    por_sede = mb.get("por_sede", [])
+    if sede:
+        por_sede = [s for s in por_sede if sede.lower() in s["sede"].lower()] or por_sede
+
+    seg = segmentar_responsables_estatus(anio=periodo, sede=sede)
+
+    return {
+        "status": "success",
+        "fuente_bd": "sqlite_local",
+        "periodo_consultado": periodo,
+        "sede_filtro": sede or "Todas",
+        "dimension": dimension,
+        "evolucion_2024_2026": pre_post_ciclos,
+        "por_sede": por_sede,
+        "radar_sedes": rad.get("sedes", []),
+        "heatmap_sedes": hm.get("sedes_riesgo", []),
+        "docentes_vs_administrativos_cas": mb.get("comparativa_docentes_cas", {}),
+        "evolucion_pre_post": mb.get("evolucion_pre_post", {}),
+        "resumen_estatus": seg.get("conteos", {}),
+        "muestra_desaprobados_inasistentes": seg["grupos"]["desaprobados_inasistentes"][:10],
+    }
+
+
+# ==============================================================================
+# HERRAMIENTA 14 (DEMO 2): segmentar_responsables_estatus
+# ==============================================================================
+@mcp.tool()
+def segmentar_responsables_estatus(
+    anio: Optional[int] = None,
+    sede: Optional[str] = None,
+    curso_id: Optional[str] = None,
+) -> dict:
+    """
+    Segmenta el personal activo en 3 grupos operativos para citaciones diferenciadas:
+      1) desaprobados_inasistentes (cursos vencidos, evaluaciones post desaprobadas o ausentes)
+      2) en_progreso (cursos pendientes / en_curso sin vencimiento ni reprobación)
+      3) al_dia (todos sus módulos obligatorios completados y aprobados)
+    """
+    from brechas import REQUISITOS_ROL_ISO
+
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
+    with get_db_connection() as conn:
+        usuarios = conn.execute(
+            """
+            SELECT id, nombre, email, rol, facultad, COALESCE(sede, 'Sede Central') AS sede,
+                   COALESCE(modalidad_contrato, 'Docente') AS modalidad_contrato
+            FROM usuarios
+            WHERE activo = 1
+            ORDER BY
+              CASE
+                WHEN LOWER(email) IN ('juliochura68@gmail.com', 'churajulio68@gmail.com', 'jchuraaca@unsa.edu.pe') THEN 0
+                WHEN LOWER(email) NOT LIKE '%@unsa.edu.pe' THEN 1
+                ELSE 2
+              END,
+              id
+            """
+        ).fetchall()
+        asigs = conn.execute(
+            "SELECT user_id, formacion_id, estado FROM formacion_usuario WHERE periodo_anio = ?",
+            (periodo,),
+        ).fetchall()
+        reprob_rows = conn.execute(
+            """
+            SELECT rf.user_id, fc.curso_id, rf.puntaje_obtenido
+            FROM respuestas_formulario rf
+            JOIN formularios_capacitacion fc ON rf.form_id = fc.id
+            WHERE rf.periodo_anio = ? AND COALESCE(rf.fase_evaluacion, 'post') = 'post' AND rf.aprobado = 0
+            """,
+            (periodo,),
+        ).fetchall()
+        aus_rows = conn.execute(
+            """
+            SELECT ae.user_id, ec.titulo
+            FROM asistencias_evento ae
+            JOIN eventos_calendario ec ON ae.evento_id = ec.id
+            WHERE ec.periodo_anio = ? AND ae.estado = 'ausente'
+            """,
+            (periodo,),
+        ).fetchall()
+
+    asig_map: Dict[tuple[str, str], str] = {(a["user_id"], a["formacion_id"]): a["estado"] for a in asigs}
+    reprob_map: Dict[str, List[str]] = {}
+    for rr in reprob_rows:
+        reprob_map.setdefault(rr["user_id"], []).append(f"{rr['curso_id']} ({rr['puntaje_obtenido']}%)")
+    aus_map: Dict[str, List[str]] = {}
+    for ar in aus_rows:
+        aus_map.setdefault(ar["user_id"], []).append(ar["titulo"])
+
+    grupos: Dict[str, List[Dict[str, Any]]] = {
+        "desaprobados_inasistentes": [],
+        "en_progreso": [],
+        "al_dia": [],
+    }
+
+    for u in usuarios:
+        if sede and sede.lower() not in (u["sede"] or "").lower():
+            continue
+        req_ids = [c["id"] for c in REQUISITOS_ROL_ISO.get(u["rol"], {}).get("cursos_obligatorios", [])]
+        if curso_id:
+            req_ids = [cid for cid in req_ids if cid == curso_id]
+        if not req_ids:
+            continue
+
+        vencidos = []
+        pendientes = []
+        sin_asig = []
+        completados = 0
+        for cid in req_ids:
+            st = asig_map.get((u["id"], cid))
+            if st == "completado":
+                completados += 1
+            elif st == "vencido":
+                vencidos.append(cid)
+            elif st in ("pendiente", "en_curso"):
+                pendientes.append(cid)
+            else:
+                sin_asig.append(cid)
+
+        reprob = reprob_map.get(u["id"], [])
+        aus = aus_map.get(u["id"], [])
+        item = {
+            "id": u["id"],
+            "nombre": u["nombre"],
+            "email": u["email"],
+            "rol": u["rol"],
+            "facultad": u["facultad"],
+            "sede": u["sede"],
+            "modalidad_contrato": u["modalidad_contrato"],
+            "vencidos": vencidos,
+            "pendientes": pendientes,
+            "sin_asignar": sin_asig,
+            "reprobados": reprob,
+            "ausencias": aus,
+        }
+        if vencidos or reprob or aus or sin_asig:
+            grupos["desaprobados_inasistentes"].append(item)
+        elif pendientes:
+            grupos["en_progreso"].append(item)
+        elif completados == len(req_ids):
+            grupos["al_dia"].append(item)
+
+    return {
+        "status": "success",
+        "periodo_anio": periodo,
+        "sede_filtro": sede or "Todas",
+        "conteos": {k: len(v) for k, v in grupos.items()},
+        "grupos": grupos,
+    }
 
 if __name__ == "__main__":
     print("Iniciando servidor FastMCP PIMS-UNSA...")

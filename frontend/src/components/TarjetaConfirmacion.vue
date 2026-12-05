@@ -71,6 +71,15 @@
           <p class="preview-body">{{ action.preview.cuerpo }}</p>
         </div>
 
+        <div class="preview-field" v-if="action.preview?.segmentos?.length">
+          <strong>Segmentación diferenciada por estatus (BD):</strong>
+          <ul style="margin: 4px 0 0 18px; padding: 0;">
+            <li v-for="(seg, sIdx) in action.preview.segmentos" :key="sIdx">
+              <strong>{{ seg.segmento }}:</strong> {{ seg.total }} persona(s) — <em>{{ seg.asunto }}</em>
+            </li>
+          </ul>
+        </div>
+
         <div class="preview-field" v-if="action.preview?.curso">
           <strong>Curso / Formación:</strong> {{ action.preview.curso }}
         </div>
@@ -111,10 +120,14 @@ defineProps({
 defineEmits(['confirm', 'cancel']);
 
 function formatTipo(tipo) {
-  if (tipo === 'correo_masivo') return 'Envío Masivo de Correos Institucionales';
+  if (tipo === 'correo_masivo') return 'Envío de Correos Institucionales / Campaña';
+  if (tipo === 'citar_por_estatus') return 'Citación Diferenciada por Estatus (Demo Tool Calling)';
   if (tipo === 'inscripcion_masiva') return 'Matrícula Masiva en LMS Moodle UNSA';
+  if (tipo === 'inscribir_individual') return 'Matrícula Individual en LMS Moodle UNSA';
+  if (tipo === 'asignar_cursos_faltantes') return 'Asignación de Cursos Obligatorios en BD y LMS';
+  if (tipo === 'nivelacion_estamento') return 'Nivelación Operativa (Matrícula + Evaluación + Correo)';
   if (tipo === 'formulario_capacitacion') return 'Envío de Formulario Tipo Google Forms (Evaluación ISO 27701)';
-  if (tipo === 'agendar_calendario') return 'Programación de Recordatorio en Google Calendar';
+  if (tipo === 'agendar_calendario') return 'Programación de Recordatorio en Calendario + Correo';
   return tipo || 'Acción de Escritura';
 }
 

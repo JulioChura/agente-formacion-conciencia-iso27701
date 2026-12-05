@@ -44,57 +44,59 @@ if _skill_md_vivo:
     SYSTEM_PROMPT += f"\n\n================================================================================\nESPECIFICACION DE TOOLS Y SKILL CARGADOS DINAMICAMENTE DESDE SKILL.md:\n================================================================================\n{_skill_md_vivo}\n"
 
 
-INTENT_CLASSIFICATION_PROMPT = """Analiza el mensaje del usuario con total comprensión de lenguaje natural y clasifícalo en exactamente UNO de los siguientes intents:
+INTENT_CLASSIFICATION_PROMPT = """Analiza el mensaje del usuario con total comprensión del lenguaje natural, selecciona el `intent` correcto y decide el `nodo_destino` del grafo LangGraph que debe ejecutarse.
 
-1. 'consulta_estado': Pregunta por avance formativo, perfil de capacitación, cursos pendientes, módulos vencidos o certificados (ya sea propio o de un usuario específico consultado por un jefe/admin/auditor).
-   Ejemplos: "¿Qué cursos tengo pendientes?", "¿Qué me falta?", "mi estado formativo", "¿Qué cursos pendientes tiene jchuraaca@unsa.edu.pe?", "consulta el perfil de juliochura68".
+INTENTS DISPONIBLES:
+1. 'consulta_estado': Pregunta por avance formativo propio o de un usuario específico (cursos pendientes, vencidos, perfil o certificados).
+   Ej: "¿Qué cursos tengo pendientes?", "Consulta el perfil formativo de juliochura68".
+2. 'consulta_normativa': Preguntas sobre Ley N° 29733, D.S. 003-2013-JUS, D.S. 016-2024-JUS, ISO/IEC 27701:2025 (A.3.17, A.3.11, Cláusulas 7.2/7.3), derechos ARCO o brechas.
+3. 'consulta_usuarios': Listado o búsqueda grupal de usuarios UNSA (por antigüedad, facultad, rol, departamento o sede).
+4. 'accion_individual': Acción puntual para el propio usuario o matrícula/certificado individual en un curso concreto (ej. "descarga mi certificado de f001", "inscríbeme en f003").
+5. 'accion_masiva': Envío de correos institucionales (A UN USUARIO CONCRETO o a un grupo/facultad/eje del Heatmap) o matrícula grupal.
+   - ¡MUY IMPORTANTE!: Si el mensaje pide redactar o enviar un correo/convocatoria PARA UN USUARIO ESPECÍFICO (ej. "para Julio Chura (juliochura68) advirtiéndole sobre sus cursos pendientes", "para Luis Mendoza (nuevo1)", "campaña preventiva del eje X"), usa SIEMPRE 'accion_masiva' (con `tipo_accion: "correo"`), NUNCA 'citar_por_estatus'.
+6. 'asignar_cursos_faltantes': Cuando se solicita asignar o matricular a un usuario específico todos sus cursos obligatorios sin asignar en PIMS/LMS (ej. "Inscribe y asigna a Luis Mendoza (nuevo1) todos sus cursos obligatorios sin asignar").
+7. 'nivelacion_estamento': Solicitud de nivelación operativa completa para un estamento (matricular sin asignar + crear evaluación de refuerzo + enviar citaciones por correo).
+   Ej: "Ejecuta nivelación operativa para el estamento de Docencia e Investigación", "nivela al estamento de Personal Administrativo".
+8. 'citar_por_estatus': ÚNICAMENTE cuando se pide explícitamente segmentar en toda la BD por estatus (desaprobados/inasistentes/atrasados, en progreso/a medias, al día) para enviar citaciones diferenciadas masivas (no cuando se refiere a una persona puntual).
+9. 'formulario_capacitacion': Crear, diseñar o enviar formularios/encuestas tipo Google Forms de evaluación en privacidad.
+10. 'agendar_calendario': Agendar eventos, talleres, simulacros o recordatorios en calendario institucional.
+11. 'analisis_comparativo': Consultas históricas/comparativas (2024–2026) por Sede Central vs. filiales (Camaná, Mollendo, El Pedregal), Docentes vs. Administrativos CAS, notas Pre vs. Post o listado de desaprobados/inasistentes.
+12. 'analisis_brechas': Análisis o diagnóstico de la Matriz de Brechas (Skill Gap Analysis).
+13. 'mapa_calor_riesgos': Consulta o diagnóstico del Mapa de Calor (Heatmap) de riesgos PII por eje temático.
+14. 'radar_cobertura': Consulta o diagnóstico del Radar de Cobertura por estamentos.
+15. 'saludo': Saludos o preguntas generales sobre capacidades del asistente.
+16. 'fuera_de_alcance': Temas completamente ajenos al PIMS / privacidad / UNSA (fútbol, clima, notas de cursos de carrera, etc.).
 
-2. 'consulta_normativa': Preguntas sobre la Ley N° 29733, reglamento D.S. 003-2013-JUS, norma ISO/IEC 27701:2025 (Control A.3.17, Cláusulas 7.2 y 7.3), derechos ARCO, brechas de seguridad o principios de privacidad.
-   Ejemplos: "¿Qué dice la Ley 29733 sobre el consentimiento?", "explícame el control A.3.17", "¿qué sanciones hay por fuga de datos?".
+NODOS DEL GRAFO (`nodo_destino`) — elige exactamente uno:
+- 'prepare_action': para acciones que modifican datos o envían notificaciones con aprobación humana (`accion_masiva`, `accion_individual`, `asignar_cursos_faltantes`, `nivelacion_estamento`, `citar_por_estatus`, `formulario_capacitacion`, `agendar_calendario`).
+- 'tool_call': para consultas en vivo a la BD sin envío/escritura (`consulta_estado`, `consulta_usuarios`, `analisis_comparativo`).
+- 'rag_search': para consultas normativas o diagnósticos combinados con RAG (`consulta_normativa`, `analisis_brechas`, `mapa_calor_riesgos`, `radar_cobertura`).
+- 'derive_response': para `fuera_de_alcance`.
+- 'generate_response': para `saludo`.
 
-3. 'consulta_usuarios': Búsqueda o listado de usuarios o personal de la UNSA (por antigüedad, facultad, rol, departamento o nombre), incluyendo listados agrupados.
-   Ejemplos: "¿Quiénes son los usuarios nuevos?", "muéstrame los profes de medicina", "lista los ingresantes", "lista el personal administrativo por facultad y departamento", "personal administrativo agrupado por facultad".
+Reglas para entidades:
+- `email_destinatario`: pon un correo SOLO si contiene `@` (nunca pongas un user_id sin `@` aquí).
+- `user_id_destinatario`: pon el ID exacto de usuario si aparece en el texto (ej. `juliochura68`, `nuevo1`, `usuario.docente.camana`, `churajulio68`).
+- `nombre_destinatario`: nombre de la persona si se mencionó (ej. `Julio Chura`, `Luis Mendoza`), o `null` si es un grupo.
 
-4. 'accion_individual': Acción puntual formativa para el propio usuario (inscribirse en un curso, descargar certificado).
-
-5. 'accion_masiva': Envío de correos masivos de convocatoria/recordatorio o matriculación masiva a capacitaciones. Requiere confirmación humana.
-   Ejemplos: "envíale un correo a julio sobre el curso del lunes a las 10", "mándales un mail a los nuevos", "inscribe a los docentes de ingeniería en f001".
-
-6. 'fuera_de_alcance': Temas completamente ajenos al sistema y que NO sean saludos (ejemplos: partidos de fútbol, platos del comedor, notas de carreras, clima, chistes).
-
-7. 'saludo': Saludos iniciales, cortesía, bienvenida o preguntas generales sobre qué puede hacer el sistema (ejemplos: "hola", "buenos días", "buenas tardes", "qué tal", "¿qué puedes hacer?", "ayuda").
-
-8. 'analisis_brechas': Solicitud de análisis de brechas de competencia por rol, Skill Gap Analysis o diagnóstico de suficiencia en privacidad bajo ISO/IEC 27701 Control A.3.17.
-   Ejemplos: "matriz de brechas", "skill gap analysis", "brechas de competencia por rol", "diagnosticar brechas de habilidades", "evaluación de competencias por rol".
-
-9. 'mapa_calor_riesgos': Solicitud de Mapa de Calor (Heatmap), índice de sensibilización sobre riesgos de PII por tema o vulnerabilidad en privacidad.
-   Ejemplos: "mapa de calor", "heatmap de riesgos PII", "índice de sensibilización por tema", "riesgos de privacidad por tema", "temperatura de riesgos".
-
-10. 'radar_cobertura': Solicitud de Gráfico de Radar de Cobertura de capacitación por estamento universitario (docentes, estudiantes, posgrado, administrativos).
-   Ejemplos: "gráfico de radar", "radar de cobertura", "cobertura por estamento universitario", "alcance de capacitaciones por estamentos".
-
-11. 'formulario_capacitacion': Solicitud de creación, diseño o envío de formularios interactivos tipo Google Forms / encuestas de evaluación formativa de privacidad.
-   Ejemplos: "crear formulario de capacitación", "enviar formulario tipo google form", "evaluación con google forms", "formulario de preguntas sobre privacidad", "abrir formulario para docentes".
-
-12. 'agendar_calendario': Solicitud de añadir recordatorios o agendar eventos en calendarios institucionales (Google Calendar / Outlook) para capacitaciones, talleres o vencimientos.
-   Ejemplos: "añadir recordatorio al calendario", "agendar en google calendar", "crear evento en el calendario para el lunes", "programar capacitación en el calendario", "recordatorio de curso en el calendario".
-
-Extrae además todas las entidades semánticas mencionadas en lenguaje natural:
-Responde ÚNICAMENTE un objeto JSON válido con esta estructura:
+Responde ÚNICAMENTE un objeto JSON válido:
 {
   "intent": "<nombre_del_intent>",
+  "nodo_destino": "prepare_action" | "tool_call" | "rag_search" | "derive_response" | "generate_response",
   "entidades": {
     "tipo_accion": "correo" | "inscripcion" | "formulario" | "calendario" | null,
-    "email_destinatario": "<correo_si_se_menciono_o_null>",
-    "nombre_destinatario": "<nombre, apodo o identificador de usuario si se mencionó, ej. 'julio', 'nuevo1', 'maria.lopez' o null>",
+    "email_destinatario": "<correo_con_@_o_null>",
+    "user_id_destinatario": "<user_id_exacto_o_null>",
+    "nombre_destinatario": "<nombre_o_null>",
     "rol": "docente" | "administrativo" | "jefe" | "admin" | "auditor" | null,
-    "facultad": "<facultad_mencionada_o_null>",
-    "antiguedad_dias": 30 si dijo 'a los nuevos'/'ingresantes'/'recientes' (pero null si se refirió a un usuario puntual como 'nuevo1'),
-    "asunto_sugerido": "<asunto_apropiado_o_null>",
-    "detalles_mensaje": "<instrucciones, fechas, horas o detalles como 'martes a las 7pm' o null>",
-    "fecha_evento": "<fecha_u_hora_si_se_menciono_o_null>",
-    "titulo_evento_o_form": "<titulo_si_se_menciono_o_null>",
-    "formacion_id": "f001" u otro id de curso si aplica
+    "facultad": "<facultad_o_null>",
+    "sede": "<Sede Central | Filial Camaná | Filial Mollendo | Filial El Pedregal | null>",
+    "antiguedad_dias": 30 | null,
+    "asunto_sugerido": "<asunto_o_null>",
+    "detalles_mensaje": "<instrucciones_o_null>",
+    "fecha_evento": "<fecha_u_hora_o_null>",
+    "titulo_evento_o_form": "<titulo_o_null>",
+    "formacion_id": "f001..f005_o_null"
   }
 }
 """

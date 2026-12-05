@@ -164,6 +164,13 @@ contexto_proyecto.txt
 # knowledge_base/**/*.html
 
 # ----------------------------------------
+# Archivos locales / borradores personales no versionados
+# ----------------------------------------
+ilovepdf_merged.pdf
+PLAN_DESARROLLO_PIMS.md
+reporte_estado_pims.md
+
+# ----------------------------------------
 # Lock files
 # ----------------------------------------
 package-lock.json

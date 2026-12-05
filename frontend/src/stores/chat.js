@@ -16,6 +16,7 @@ export const useChatStore = defineStore('chat', {
     loadingBrechas: false,
     iaDiagnosing: false,
     selectedBrechasRol: 'todos',
+    selectedBrechasSede: 'todas',
     heatmapData: null,
     loadingHeatmap: false,
     iaDiagnosingHeatmap: false,
@@ -38,22 +39,26 @@ export const useChatStore = defineStore('chat', {
   actions: {
     setActiveTab(tab) {
       this.activeTab = tab;
-      if (tab === 'brechas' && !this.matrizBrechas) {
-        this.loadMatrizBrechas();
-      } else if (tab === 'heatmap' && !this.heatmapData) {
-        this.loadHeatmap();
-      } else if (tab === 'radar' && !this.radarData) {
-        this.loadRadar();
-      } else if (tab === 'evaluaciones') {
-        this.loadEvaluacionesYCalendario();
-      } else if (tab === 'integracion') {
-        this.loadIntegracionData();
+      this.refreshActiveTabData(tab);
+    },
+    async refreshActiveTabData(tab = null) {
+      const target = tab || this.activeTab;
+      if (target === 'brechas') {
+        await this.loadMatrizBrechas();
+      } else if (target === 'heatmap') {
+        await this.loadHeatmap(this.selectedHeatmapFacultad === 'todas' ? null : this.selectedHeatmapFacultad);
+      } else if (target === 'radar') {
+        await this.loadRadar(this.selectedRadarEstamento === 'todos' ? null : this.selectedRadarEstamento);
+      } else if (target === 'evaluaciones') {
+        await this.loadEvaluacionesYCalendario();
+      } else if (target === 'integracion') {
+        await this.loadIntegracionData();
       }
     },
     async setSelectedAnio(anio) {
       this.selectedAnio = Number(anio);
       await Promise.all([
-        this.loadMatrizBrechas(null, this.selectedAnio),
+        this.loadMatrizBrechas(null, this.selectedAnio, this.selectedBrechasSede),
         this.loadHeatmap(this.selectedHeatmapFacultad === 'todas' ? null : this.selectedHeatmapFacultad, this.selectedAnio),
         this.loadRadar(this.selectedRadarEstamento === 'todos' ? null : this.selectedRadarEstamento, null, this.selectedAnio),
       ]);
@@ -65,6 +70,10 @@ export const useChatStore = defineStore('chat', {
     },
     setSelectedBrechasRol(rol) {
       this.selectedBrechasRol = rol;
+    },
+    async setSelectedBrechasSede(sede) {
+      this.selectedBrechasSede = sede || 'todas';
+      await this.loadMatrizBrechas(null, this.selectedAnio, this.selectedBrechasSede);
     },
     setSelectedHeatmapFacultad(fac) {
       this.selectedHeatmapFacultad = fac;
@@ -163,10 +172,15 @@ export const useChatStore = defineStore('chat', {
       try {
         const res = await api.approveAction(convId, actionId, approved);
         this.pendingApproval = null;
-        // Recargar mensajes para sincronizar estado
+        // Recargar mensajes y métricas PIMS tras ejecutar la acción
         const data = await api.getConversacion(convId);
         this.mensajes = data.mensajes || [];
-        await this.loadDashboard();
+        await Promise.all([
+          this.loadDashboard(),
+          this.loadMatrizBrechas(null, this.selectedAnio, this.selectedBrechasSede),
+          this.loadHeatmap(this.selectedHeatmapFacultad === 'todas' ? null : this.selectedHeatmapFacultad, this.selectedAnio),
+          this.loadRadar(this.selectedRadarEstamento === 'todos' ? null : this.selectedRadarEstamento, null, this.selectedAnio),
+        ]);
       } catch (err) {
         console.error('Error respondiendo aprobación:', err);
       } finally {
@@ -183,10 +197,11 @@ export const useChatStore = defineStore('chat', {
       }
     },
 
-    async loadMatrizBrechas(rol = null, anio = null) {
+    async loadMatrizBrechas(rol = null, anio = null, sede = undefined) {
       this.loadingBrechas = true;
       try {
-        const data = await api.getMatrizBrechas(rol, anio ?? this.selectedAnio);
+        const sedeFinal = sede !== undefined ? sede : this.selectedBrechasSede;
+        const data = await api.getMatrizBrechas(rol, anio ?? this.selectedAnio, sedeFinal);
         this.matrizBrechas = data;
       } catch (err) {
         console.error('Error cargando la Matriz de Brechas:', err);

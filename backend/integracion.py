@@ -238,6 +238,27 @@ def despachar_campana_incidente(campana_id: str, solicitante_id: str = "admin") 
     destinatarios = json.loads(form["destinatarios_json"]) if form.get("destinatarios_json") else []
     invitaciones = crear_invitaciones_y_links(form_id, destinatarios)
 
+    # Asegurar que el curso asociado quede asignado en BD para los destinatarios sin matrícula previa
+    if form.get("curso_id") and invitaciones:
+        today = datetime.now().strftime("%Y-%m-%d")
+        periodo_c = int(form.get("periodo_anio") or DEFAULT_PERIODO_ANIO)
+        with get_db_connection() as conn:
+            for inv in invitaciones:
+                asig = conn.execute(
+                    "SELECT id FROM formacion_usuario WHERE user_id = ? AND formacion_id = ? AND periodo_anio = ?",
+                    (inv["user_id"], form["curso_id"], periodo_c),
+                ).fetchone()
+                if not asig:
+                    conn.execute(
+                        """
+                        INSERT INTO formacion_usuario (
+                            id, user_id, formacion_id, estado, fecha_asignacion,
+                            fecha_vencimiento, periodo_anio
+                        ) VALUES (?, ?, ?, 'pendiente', ?, ?, ?)
+                        """,
+                        (f"fu_{uuid.uuid4().hex[:8]}", inv["user_id"], form["curso_id"], today, today, periodo_c),
+                    )
+
     cuerpos = {}
     for inv in invitaciones:
         cuerpos[inv["user_id"]] = (
@@ -283,7 +304,7 @@ def obtener_estado_campana(campana_id: str) -> Dict[str, Any]:
                 (form_id,),
             ).fetchone()["c"]
             resps = conn.execute(
-                "SELECT aprobado FROM respuestas_formulario WHERE form_id = ?",
+                "SELECT aprobado FROM respuestas_formulario WHERE form_id = ? AND id NOT LIKE 'resp_pre_%'",
                 (form_id,),
             ).fetchall()
             respondidos = len(resps)

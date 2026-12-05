@@ -164,10 +164,11 @@ export const api = {
     return res.json();
   },
 
-  async getMatrizBrechas(rol = null, anio = null) {
+  async getMatrizBrechas(rol = null, anio = null, sede = null) {
     const params = new URLSearchParams();
     if (rol) params.append('rol', rol);
     if (anio) params.append('anio', String(anio));
+    if (sede && sede !== 'todas') params.append('sede', sede);
     const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await fetch(`${API_BASE}/dashboard/brechas${qs}`, {
       headers: getHeaders()
@@ -294,6 +295,18 @@ export const api = {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || 'Error al obtener resultados del formulario');
+    }
+    return res.json();
+  },
+
+  async generarNivelacionPorFallos(formId, targetUserId) {
+    const res = await fetch(
+      `${API_BASE}/formularios/${encodeURIComponent(formId)}/nivelacion/${encodeURIComponent(targetUserId)}`,
+      { method: 'POST', headers: getHeaders() }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error al generar evaluación de refuerzo');
     }
     return res.json();
   },

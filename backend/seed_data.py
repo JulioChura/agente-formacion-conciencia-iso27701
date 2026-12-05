@@ -19,6 +19,8 @@ from seed_catalog import (
     LAST_NAMES,
     ROLE_QUOTAS,
     SEED,
+    SEDES_UNSA,
+    TRACEABLE_SEDE_MODALIDAD,
     UNASSIGNED_BASE,
 )
 from seed_content import (
@@ -170,6 +172,34 @@ def build_users(rnd, now):
         if user["generated"] and user["activo"] == 0:
             user["created_at"] = now - timedelta(days=rnd.randint(500, 900))
 
+    # Asignar Sedes/Filiales UNSA y Modalidad Contractual (Docentes vs. Administrativos CAS)
+    filiales = SEDES_UNSA[1:]  # Filial Camaná, Filial Mollendo, Filial El Pedregal
+    for idx, user in enumerate(users):
+        role = user["rol"]
+        fac = user["facultad"]
+        if user["id"] in ("admin", "jchuraaca", "juliochura68", "churajulio68") or fac in ("Rectorado", "Control Interno"):
+            user["sede"] = "Sede Central"
+        elif idx % 9 in (0, 1, 2):
+            user["sede"] = filiales[idx % len(filiales)]
+        else:
+            user["sede"] = "Sede Central"
+
+        if role == "docente":
+            user["modalidad_contrato"] = "Docente Nombrado" if idx % 3 != 0 else "Docente Contratado"
+        elif role == "administrativo":
+            # Mayoría Administrativo CAS según realidad UNSA / requerimiento comparativo
+            user["modalidad_contrato"] = "Administrativo CAS" if idx % 4 != 0 else "Administrativo Nombrado"
+        elif role == "jefe":
+            user["modalidad_contrato"] = "Jefatura / Dirección"
+        elif role == "admin":
+            user["modalidad_contrato"] = "Gestión TI / DPO"
+        else:
+            user["modalidad_contrato"] = "Auditoría PIMS"
+
+        # Respetar asignación fija de usuarios trazables (Sede / Modalidad)
+        if user["id"] in TRACEABLE_SEDE_MODALIDAD:
+            user["sede"], user["modalidad_contrato"] = TRACEABLE_SEDE_MODALIDAD[user["id"]]
+
     return users, unassigned
 
 
@@ -207,8 +237,45 @@ def build_status_map(users, unassigned, rnd, now):
     for course_id in COURSE_IDS["auditor"]:
         put("elena.vargas", course_id, "completado")
 
+    # Estados determinísticos para usuarios trazables por Sede / Filial / CAS
+    put("churajulio68", "f001", "completado")
+    put("churajulio68", "f003", "completado")
+    put("churajulio68", "f004", "pendiente")
+
+    put("usuario.docente.camana", "f001", "pendiente")
+    put("usuario.docente.camana", "f003", "completado")
+    put("usuario.docente.camana", "f004", "vencido")
+
+    put("usuario.cas.mollendo", "f001", "completado")
+    put("usuario.cas.mollendo", "f003", "pendiente")
+    put("usuario.cas.mollendo", "f004", "pendiente")
+    put("usuario.cas.mollendo", "f005", "completado")
+
+    for course_id in COURSE_IDS["docente"]:
+        put("usuario.docente.pedregal", course_id, "completado")
+
+    put("usuario.cas.camana", "f001", "pendiente")
+    put("usuario.cas.camana", "f003", "completado")
+    put("usuario.cas.camana", "f004", "vencido")
+    put("usuario.cas.camana", "f005", "vencido")
+
+    for course_id in COURSE_IDS["jefe"]:
+        put("usuario.jefe.mollendo", course_id, "completado")
+
+    put("usuario.cas.central", "f001", "completado")
+    put("usuario.cas.central", "f003", "en_curso")
+    put("usuario.cas.central", "f004", "completado")
+    put("usuario.cas.central", "f005", "pendiente")
+
+    _traceable_explicit = {
+        "juan.perez", "maria.lopez", "ana.gomez", "admin", "juliochura68",
+        "jchuraaca", "elena.vargas", "churajulio68",
+        "usuario.docente.camana", "usuario.cas.mollendo", "usuario.docente.pedregal",
+        "usuario.cas.camana", "usuario.jefe.mollendo", "usuario.cas.central",
+    }
+
     docentes = sorted(
-        [user for user in assigned_users if user["rol"] == "docente" and user["id"] != "juan.perez"],
+        [user for user in assigned_users if user["rol"] == "docente" and user["id"] not in _traceable_explicit],
         key=lambda item: item["id"],
     )
     pending_docentes = [user for user in docentes if user["generated"]][:3]
@@ -224,17 +291,16 @@ def build_status_map(users, unassigned, rnd, now):
                 put(user["id"], course_id, "completado")
 
     admin_staff = sorted(
-        [user for user in assigned_users if user["rol"] == "administrativo"],
+        [user for user in assigned_users if user["rol"] == "administrativo" and user["id"] not in _traceable_explicit],
         key=lambda item: (
             0 if item["facultad"] == "Administración Central" else 1 if item["facultad"] == "Rectorado" else 2,
             item["id"],
         ),
     )
-    lagging_staff = admin_staff[:8]
-    carlos = next((user for user in lagging_staff if user["id"] == "carlos.ruiz"), None)
-    if carlos:
-        lagging_staff.remove(carlos)
-        lagging_staff.insert(4, carlos)
+    lagging_staff = admin_staff[:5]
+    carlos = next((user for user in admin_staff if user["id"] == "carlos.ruiz"), None)
+    if carlos and carlos not in lagging_staff:
+        lagging_staff.append(carlos)
     for user in lagging_staff:
         if user["created_at"] > now - timedelta(days=400):
             user["created_at"] = now - timedelta(days=random.Random(SEED + len(user["id"])).randint(400, 800))
@@ -247,22 +313,22 @@ def build_status_map(users, unassigned, rnd, now):
         for course_id, value in zip(course_ids, values):
             put(user["id"], course_id, value)
 
-    for user in admin_staff[8:]:
+    for user in [u for u in admin_staff if u not in lagging_staff]:
         for course_id in COURSE_IDS["administrativo"]:
             put(user["id"], course_id, "completado")
 
-    for user in [item for item in assigned_users if item["rol"] == "jefe" and item["id"] != "maria.lopez"]:
+    for user in [item for item in assigned_users if item["rol"] == "jefe" and item["id"] not in _traceable_explicit]:
         for course_id in COURSE_IDS["jefe"]:
             put(user["id"], course_id, "completado")
 
-    for user in [item for item in assigned_users if item["rol"] == "admin" and item["id"] not in ("admin", "juliochura68")]:
+    for user in [item for item in assigned_users if item["rol"] == "admin" and item["id"] not in _traceable_explicit]:
         put(user["id"], "f001", "completado")
         put(user["id"], "f002", "completado")
         put(user["id"], "f003", "completado")
         put(user["id"], "f004", "en_curso")
         put(user["id"], "f005", "completado")
 
-    for user in [item for item in assigned_users if item["rol"] == "auditor" and item["id"] != "elena.vargas"]:
+    for user in [item for item in assigned_users if item["rol"] == "auditor" and item["id"] not in _traceable_explicit]:
         for course_id in COURSE_IDS["auditor"]:
             put(user["id"], course_id, "completado")
 
@@ -433,14 +499,17 @@ def _insert_base(users, assignment_rows, evidence_rows, lms_rows, now):
 
         cursor.executemany(
             """
-            INSERT INTO usuarios (id, email, password_hash, nombre, rol, facultad, departamento, activo, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO usuarios (
+                id, email, password_hash, nombre, rol, facultad, departamento,
+                sede, modalidad_contrato, activo, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
                 (
                     user["id"], user["email"], user["password_hash"], user["nombre"],
-                    user["rol"], user["facultad"], user["departamento"], user["activo"],
-                    _fmt(user["created_at"]),
+                    user["rol"], user["facultad"], user["departamento"],
+                    user.get("sede", "Sede Central"), user.get("modalidad_contrato", "Docente"),
+                    user["activo"], _fmt(user["created_at"]),
                 )
                 for user in users
             ],
@@ -636,14 +705,14 @@ def _insert_content(users, assignment_rows, matriz, heatmap, radar, now, rnd):
             """
             INSERT INTO respuestas_formulario (
                 id, form_id, user_id, invitacion_id, respuestas_json, puntaje_obtenido,
-                puntaje_minimo, aprobado, indice_percepcion, periodo_anio, hash_sha256, submitted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                puntaje_minimo, aprobado, indice_percepcion, fase_evaluacion, periodo_anio, hash_sha256, submitted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
                 (
                     r["id"], r["form_id"], r["user_id"], r["invitacion_id"], r["respuestas_json"],
                     r["puntaje_obtenido"], r["puntaje_minimo"], r["aprobado"], r["indice_percepcion"],
-                    r["periodo_anio"], r["hash_sha256"], r["submitted_at"],
+                    r.get("fase_evaluacion", "post"), r["periodo_anio"], r["hash_sha256"], r["submitted_at"],
                 )
                 for r in responses
             ],

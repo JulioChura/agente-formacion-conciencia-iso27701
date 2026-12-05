@@ -225,9 +225,17 @@ def exportar_plan_capacitacion_docx(
             if kpis.get("eficacia_evaluaciones_pct") is not None
             else ""
         )
+        pp = matriz.get("evolucion_pre_post", {})
+        pp_txt = (
+            f" | Pre vs. Post: {pp['pre_promedio']}% -> {pp['post_promedio']}% (+{pp['mejora_pts']} pts)"
+            if pp.get("pre_promedio") is not None and pp.get("post_promedio") is not None
+            else ""
+        )
+        sedes_txt = "; ".join(f"{s['sede']}: {s['cumplimiento_pct']}%" for s in matriz.get("por_sede", []))
         doc.paragraphs[1].text = (
             f"Ciclo PIMS {periodo} | Cumplimiento global: {kpis['cumplimiento_global_pct']}% "
-            f"(Brecha: {kpis['gap_promedio_pct']}%, Meta: {kpis['meta_institucional_pct']}%{eval_info}). "
+            f"(Brecha: {kpis['gap_promedio_pct']}%, Meta: {kpis['meta_institucional_pct']}%{eval_info}{pp_txt}). "
+            f"Cobertura por sede UNSA [{sedes_txt}]. "
             "Con el objetivo de preparar al personal universitario para cumplir sus responsabilidades en "
             "protección de datos personales (ISO/IEC 27701:2025 Cláusulas 7.2, 7.3, Control A.3.17 y Ley N° 29733 Art. 38), "
             "se ejecuta la siguiente matriz formativa:"
@@ -680,7 +688,7 @@ def exportar_registro_formulario_pdf(
             SELECT rf.*, u.nombre, u.email, u.rol, u.facultad
             FROM respuestas_formulario rf
             JOIN usuarios u ON rf.user_id = u.id
-            WHERE rf.form_id = ?
+            WHERE rf.form_id = ? AND rf.id NOT LIKE 'resp_pre_%'
             ORDER BY rf.submitted_at DESC
             """,
             (form_id,),
@@ -800,3 +808,145 @@ def generar_evento_ics(evento: Dict[str, Any], solicitante_id: str = "admin") ->
             (res["evidencia_id"], ev_id),
         )
     return res
+
+
+def exportar_muestra_registro_docx(
+    anio: Optional[int] = None,
+    solicitante_id: str = "admin",
+) -> Dict[str, Any]:
+    """
+    Entregable 'Para muestra un botón' (Issue #6 PIMS Global):
+    Genera 1 formato oficial de Registro de Capacitación y Evaluación (REG-PIMS-7.2)
+    con cabecera institucional + exactamente 3 filas coherentes con la BD (Al día, En progreso, Vencido/Desaprobado)
+    cubriendo Sedes/Filiales, Docentes vs. Administrativos CAS y notas Pre vs. Post.
+    """
+    periodo = int(anio or DEFAULT_PERIODO_ANIO)
+    with get_db_connection() as conn:
+        filas_sql = conn.execute(
+            """
+            SELECT u.id, u.nombre, u.rol, COALESCE(u.sede, 'Sede Central') AS sede,
+                   COALESCE(u.modalidad_contrato, 'Docente') AS modalidad_contrato,
+                   fu.formacion_id, f.titulo AS curso_titulo, fu.estado,
+                   COALESCE(fu.fecha_completado, fu.fecha_vencimiento) AS fecha_ref,
+                   (SELECT ROUND(AVG(rf.puntaje_obtenido), 1)
+                    FROM respuestas_formulario rf
+                    JOIN formularios_capacitacion fc ON fc.id = rf.form_id
+                    WHERE rf.user_id = u.id AND rf.periodo_anio = ?
+                      AND COALESCE(rf.fase_evaluacion, 'post') = 'pre'
+                      AND (fc.curso_id = fu.formacion_id OR fc.curso_id IS NOT NULL)) AS nota_pre,
+                   (SELECT ROUND(AVG(rf.puntaje_obtenido), 1)
+                    FROM respuestas_formulario rf
+                    JOIN formularios_capacitacion fc ON fc.id = rf.form_id
+                    WHERE rf.user_id = u.id AND rf.periodo_anio = ?
+                      AND COALESCE(rf.fase_evaluacion, 'post') = 'post'
+                      AND fc.curso_id = fu.formacion_id) AS nota_post_curso
+            FROM formacion_usuario fu
+            JOIN usuarios u ON u.id = fu.user_id
+            JOIN formaciones f ON f.id = fu.formacion_id
+            WHERE fu.periodo_anio = ? AND u.activo = 1
+            ORDER BY
+                CASE WHEN u.id LIKE 'usuario.%' OR u.id = 'churajulio68' THEN 0 ELSE 1 END,
+                CASE WHEN COALESCE(u.sede, 'Sede Central') != 'Sede Central' THEN 0 ELSE 1 END,
+                fu.estado,
+                u.id
+            """,
+            (periodo, periodo, periodo),
+        ).fetchall()
+
+    muestra: List[Dict[str, Any]] = []
+    sedes_usadas = set()
+    for estado_obj in ("completado", "pendiente", "vencido"):
+        cand = next(
+            (
+                r for r in filas_sql
+                if r["estado"] == estado_obj
+                and r["id"] not in {m["id"] for m in muestra}
+                and r["sede"] not in sedes_usadas
+                and (
+                    (estado_obj == "completado" and r.get("nota_pre") is not None and r.get("nota_post_curso") is not None)
+                    or (estado_obj != "completado" and r.get("nota_post_curso") is None)
+                )
+            ),
+            None,
+        )
+        if not cand:
+            cand = next(
+                (
+                    r for r in filas_sql
+                    if r["estado"] == estado_obj
+                    and r["id"] not in {m["id"] for m in muestra}
+                    and r["sede"] not in sedes_usadas
+                ),
+                None,
+            )
+        if not cand and estado_obj == "pendiente":
+            cand = next((r for r in filas_sql if r["estado"] == "en_curso" and r["id"] not in {m["id"] for m in muestra}), None)
+        if not cand:
+            cand = next((r for r in filas_sql if r["estado"] == estado_obj and r["id"] not in {m["id"] for m in muestra}), None)
+        if cand:
+            muestra.append(cand)
+            sedes_usadas.add(cand["sede"])
+
+    while len(muestra) < 3 and len(muestra) < len(filas_sql):
+        nxt = next((r for r in filas_sql if r["id"] not in {m["id"] for m in muestra}), None)
+        if not nxt:
+            break
+        muestra.append(nxt)
+    muestra = muestra[:3]
+
+    doc = Document()
+    doc.add_heading("REGISTRO DE CAPACITACIÓN, EVALUACIÓN Y CONCIENCIACIÓN PIMS (REG-PIMS-7.2)", level=1)
+    doc.add_paragraph(
+        f"Organización: Universidad Nacional de San Agustín de Arequipa (UNSA) | "
+        f"Ciclo Auditado: {periodo} | Norma: ISO/IEC 27701:2025 (Cláusulas 7.2, 7.3, Control A.3.17) y Ley N° 29733."
+    )
+    doc.add_paragraph(
+        "Muestra representativa oficial (regla 'Para muestra un botón': cabecera + 3 registros nominales "
+        "extraídos de la base de datos institucional PIMS UNSA). El padrón completo y trazabilidad histórica residen en BD."
+    )
+
+    headers = [
+        "Colaborador / Rol / Modalidad",
+        "Sede / Filial UNSA",
+        "Módulo PIMS",
+        "Pre / Post (%)",
+        "Estatus y Fecha",
+    ]
+    tbl = doc.add_table(rows=1, cols=len(headers))
+    tbl.style = "Table Grid"
+    for idx, h in enumerate(headers):
+        tbl.rows[0].cells[idx].text = h
+
+    for r in muestra:
+        pre_s = f"{r['nota_pre']}%" if r.get("nota_pre") is not None else "Sin Pre"
+        if r.get("nota_post_curso") is not None:
+            post_s = f"{r['nota_post_curso']}%"
+        elif r["estado"] == "completado":
+            post_s = "Aprobado"
+        elif r["estado"] == "vencido":
+            post_s = "Vencido (sin aprobar)"
+        else:
+            post_s = "Pendiente de rendir"
+        row = tbl.add_row().cells
+        row[0].text = f"{r['nombre']}\n({r['modalidad_contrato']})"
+        row[1].text = r["sede"]
+        row[2].text = f"[{r['formacion_id']}] {r['curso_titulo']}"
+        row[3].text = f"Pre: {pre_s}\nPost: {post_s}"
+        row[4].text = f"{r['estado'].upper()}\n({r['fecha_ref'] or 'N/D'})"
+
+    doc.add_paragraph(
+        f"\nEmitido el {datetime.now().strftime('%Y-%m-%d %H:%M')} | Verificación de integridad mediante SHA-256 en evidencias PIMS."
+    )
+
+    out_path = EVIDENCIAS_PATH / f"Registro_Muestra_3_Filas_PIMS_{periodo}.docx"
+    EVIDENCIAS_PATH.mkdir(parents=True, exist_ok=True)
+    doc.save(str(out_path))
+    return _save_evidence_bytes(
+        filename=f"Registro_Muestra_3_Filas_PIMS_{periodo}.docx",
+        content_bytes=out_path.read_bytes(),
+        tipo="muestra_registro_docx",
+        control_iso="A.3.17",
+        user_id=solicitante_id,
+        periodo_anio=periodo,
+        audit_action="exportar_muestra_registro_docx",
+    )
