@@ -1,19 +1,271 @@
+"""Capa de persistencia del Agente G1.
+
+Dos motores intercambiables con DB_ENGINE (config.py):
+- ``sqlite`` (por defecto, modo standalone): comportamiento histórico idéntico (backend/agente.db).
+- ``postgres`` (plataforma multiagente): esquema dedicado ``formacion_g1`` con el rol ``agente_g1``.
+
+Ningún módulo de negocio importa el driver: todos usan ``get_db_connection()``, que en modo postgres
+entrega un envoltorio con la misma interfaz que ``sqlite3.Connection`` (execute/executemany/cursor/
+commit/rollback, filas como dict) y traduce los marcadores ``?`` a ``%s`` sin tocar los literales SQL.
+"""
 import sqlite3
 import json
 import logging
-from datetime import datetime
+import re
+import threading
+from datetime import date, datetime
 from contextlib import contextmanager
+from functools import lru_cache
+from pathlib import Path
 from typing import Generator, Any
-from config import DB_PATH
+from config import DB_ENGINE, DB_PATH
 
 logger = logging.getLogger("db")
+
+SCHEMA_POSTGRES_FILE = Path(__file__).resolve().parent / "sql" / "schema_postgres.sql"
+
 
 def dict_factory(cursor: sqlite3.Cursor, row: tuple) -> dict[str, Any]:
     fields = [column[0] for column in cursor.description]
     return {key: value for key, value in zip(fields, row)}
 
+
+# ==============================================================================
+# MOTOR POSTGRESQL (DB_ENGINE=postgres)
+# ==============================================================================
+_LIKE_RE = re.compile(r"(?<![A-Za-z0-9_])LIKE(?![A-Za-z0-9_])", re.IGNORECASE)
+
+
+@lru_cache(maxsize=2048)
+def translate_sql(sql: str, with_params: bool) -> str:
+    """Traduce SQL escrito para sqlite3 al dialecto de psycopg.
+
+    - ``?`` fuera de literales/identificadores/comentarios -> ``%s``.
+    - ``%`` -> ``%%`` cuando hay parámetros (psycopg interpreta ``%`` en toda la cadena).
+    - ``LIKE`` -> ``ILIKE`` fuera de literales: en SQLite LIKE no distingue mayúsculas.
+    """
+    out: list[str] = []
+    i, n = 0, len(sql)
+    plain_start = 0
+
+    def flush_plain(upto: int):
+        chunk = sql[plain_start:upto]
+        chunk = _LIKE_RE.sub("ILIKE", chunk)   # el lookbehind ya excluye ILIKE existentes
+        if with_params:
+            chunk = chunk.replace("%", "%%")
+        out.append(chunk.replace("?", "%s") if with_params else chunk)
+
+    while i < n:
+        ch = sql[i]
+        if ch in ("'", '"'):
+            flush_plain(i)
+            j = i + 1
+            while j < n:
+                if sql[j] == ch:
+                    if j + 1 < n and sql[j + 1] == ch:   # comilla escapada ('' o "")
+                        j += 2
+                        continue
+                    break
+                j += 1
+            literal = sql[i:j + 1]
+            out.append(literal.replace("%", "%%") if with_params else literal)
+            i = j + 1
+            plain_start = i
+            continue
+        if ch == "-" and i + 1 < n and sql[i + 1] == "-":
+            flush_plain(i)
+            j = sql.find("\n", i)
+            j = n if j == -1 else j
+            comment = sql[i:j]
+            out.append(comment.replace("%", "%%") if with_params else comment)
+            i = j
+            plain_start = i
+            continue
+        i += 1
+    flush_plain(n)
+    return "".join(out)
+
+
+class _PGCursor:
+    """Cursor con la interfaz de sqlite3.Cursor usada por el agente."""
+
+    def __init__(self, owner: "_PGConnection"):
+        self._owner = owner
+        self._cur = owner._raw.cursor()
+        self.lastrowid = None
+
+    def execute(self, sql: str, params: Any = None):
+        self._owner._run(self._cur, sql, params, many=False)
+        return self
+
+    def executemany(self, sql: str, seq_of_params):
+        self._owner._run(self._cur, sql, list(seq_of_params), many=True)
+        return self
+
+    def fetchone(self):
+        return self._cur.fetchone() if self._cur.description is not None else None
+
+    def fetchall(self):
+        return self._cur.fetchall() if self._cur.description is not None else []
+
+    def fetchmany(self, size: int = 1):
+        return self._cur.fetchmany(size) if self._cur.description is not None else []
+
+    @property
+    def rowcount(self) -> int:
+        return self._cur.rowcount
+
+    @property
+    def description(self):
+        return self._cur.description
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    def close(self):
+        self._cur.close()
+
+
+class _PGConnection:
+    """Envoltorio de psycopg.Connection con la semántica transaccional de sqlite3.
+
+    La conexión física trabaja en autocommit y la transacción se abre aquí de forma perezosa (BEGIN
+    antes de la primera sentencia). Cada sentencia corre dentro de un SAVEPOINT: si falla y el código
+    de negocio captura la excepción (patrón válido en SQLite), la transacción sigue utilizable en vez de
+    quedar en estado "current transaction is aborted".
+    """
+
+    def __init__(self, raw):
+        self._raw = raw
+        self._in_tx = False
+
+    def _begin(self):
+        if not self._in_tx:
+            self._raw.execute("BEGIN")
+            self._in_tx = True
+
+    def _run(self, cur, sql: str, params: Any, many: bool):
+        self._begin()
+        has_params = params is not None
+        q = translate_sql(sql, has_params)
+        self._raw.execute("SAVEPOINT g1_stmt")
+        try:
+            if many:
+                if params:
+                    cur.executemany(q, params)
+            elif has_params:
+                cur.execute(q, tuple(params) if isinstance(params, list) else params)
+            else:
+                cur.execute(q)
+        except Exception:
+            self._raw.execute("ROLLBACK TO SAVEPOINT g1_stmt")
+            self._raw.execute("RELEASE SAVEPOINT g1_stmt")
+            raise
+        self._raw.execute("RELEASE SAVEPOINT g1_stmt")
+
+    def cursor(self) -> _PGCursor:
+        return _PGCursor(self)
+
+    def execute(self, sql: str, params: Any = None) -> _PGCursor:
+        return self.cursor().execute(sql, params)
+
+    def executemany(self, sql: str, seq_of_params) -> _PGCursor:
+        return self.cursor().executemany(sql, seq_of_params)
+
+    def commit(self):
+        if self._in_tx:
+            self._raw.execute("COMMIT")
+            self._in_tx = False
+
+    def rollback(self):
+        if self._in_tx:
+            self._raw.execute("ROLLBACK")
+            self._in_tx = False
+
+
+_pg_pool = None
+_pg_pool_lock = threading.Lock()
+
+
+def _pg_configure(conn):
+    """Adaptadores de tipos para que los valores se comporten como en sqlite3."""
+    from psycopg.adapt import Dumper
+    from psycopg.types.numeric import FloatLoader
+
+    class _BoolAsIntDumper(Dumper):          # columnas 0/1 (activo, aprobado) reciben True/False
+        oid = 0
+
+        def dump(self, obj):
+            return b"1" if obj else b"0"
+
+    class _IsoTextDumper(Dumper):            # sqlite3 guardaba datetime/date como texto ISO
+        oid = 0
+
+        def dump(self, obj):
+            text = obj.isoformat(" ") if isinstance(obj, datetime) else obj.isoformat()
+            return text.encode("utf-8")
+
+    conn.adapters.register_dumper(bool, _BoolAsIntDumper)
+    conn.adapters.register_dumper(datetime, _IsoTextDumper)
+    conn.adapters.register_dumper(date, _IsoTextDumper)
+    conn.adapters.register_loader("numeric", FloatLoader)   # AVG/ROUND devuelven float, no Decimal
+
+
+def _get_pg_pool():
+    global _pg_pool
+    if _pg_pool is None:
+        with _pg_pool_lock:
+            if _pg_pool is None:
+                from psycopg.conninfo import make_conninfo
+                from psycopg.rows import dict_row
+                from psycopg_pool import ConnectionPool
+                from config import PG_DB, PG_HOST, PG_PASSWORD, PG_POOL_MAX, PG_PORT, PG_SCHEMA, PG_USER
+
+                conninfo = make_conninfo(
+                    host=PG_HOST, port=PG_PORT, dbname=PG_DB, user=PG_USER, password=PG_PASSWORD,
+                    application_name="agente-g1-formacion",
+                    options=f"-c search_path={PG_SCHEMA},public -c lock_timeout=30000",
+                )
+                _pg_pool = ConnectionPool(
+                    conninfo,
+                    min_size=1,
+                    max_size=max(PG_POOL_MAX, 2),
+                    kwargs={"row_factory": dict_row, "autocommit": True},
+                    configure=_pg_configure,
+                    name="g1",
+                    open=True,
+                )
+    return _pg_pool
+
+
 @contextmanager
-def get_db_connection() -> Generator[sqlite3.Connection, None, None]:
+def _get_pg_connection() -> Generator[_PGConnection, None, None]:
+    with _get_pg_pool().connection() as raw:
+        conn = _PGConnection(raw)
+        try:
+            yield conn
+            conn.commit()
+        except Exception as exc:
+            conn.rollback()
+            logger.error(f"Error en transacción PostgreSQL: {exc}")
+            raise
+
+
+# ==============================================================================
+# CONEXIÓN (despacho por motor)
+# ==============================================================================
+@contextmanager
+def get_db_connection() -> Generator[Any, None, None]:
+    if DB_ENGINE == "postgres":
+        with _get_pg_connection() as conn:
+            yield conn
+        return
+    with _get_sqlite_connection() as conn:
+        yield conn
+
+
+@contextmanager
+def _get_sqlite_connection() -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(str(DB_PATH), timeout=30.0, check_same_thread=False)
     conn.row_factory = dict_factory
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -29,14 +281,59 @@ def get_db_connection() -> Generator[sqlite3.Connection, None, None]:
     finally:
         conn.close()
 
-def _ensure_column(cursor: sqlite3.Cursor, table: str, column: str, definition: str):
+def _ensure_column(cursor: Any, table: str, column: str, definition: str):
     """Agrega una columna de forma idempotente si la tabla existente aún no la tiene."""
-    cols = {row["name"] for row in cursor.execute(f"PRAGMA table_info({table})").fetchall()}
+    if DB_ENGINE == "postgres":
+        cols = {
+            row["column_name"]
+            for row in cursor.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?",
+                (table,),
+            ).fetchall()
+        }
+        definition = definition.replace("REAL", "DOUBLE PRECISION")
+    else:
+        cols = {row["name"] for row in cursor.execute(f"PRAGMA table_info({table})").fetchall()}
     if column not in cols:
         cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
+def _ensure_columns(cursor: Any):
+    """Migraciones seguras de columnas añadidas después de la versión inicial (ambos motores)."""
+    _ensure_column(cursor, "usuarios", "sede", "TEXT DEFAULT 'Sede Central'")
+    _ensure_column(cursor, "usuarios", "modalidad_contrato", "TEXT DEFAULT 'Docente'")
+    _ensure_column(cursor, "respuestas_formulario", "fase_evaluacion", "TEXT DEFAULT 'post'")
+    _ensure_column(cursor, "formacion_usuario", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+    _ensure_column(cursor, "evidencias", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+    _ensure_column(cursor, "evaluaciones_control", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+    _ensure_column(cursor, "correos_enviados", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+    _ensure_column(cursor, "matriculas_lms_mock", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+    _ensure_column(cursor, "formularios_capacitacion", "puntaje_minimo", "REAL NOT NULL DEFAULT 70.0")
+    _ensure_column(cursor, "formularios_capacitacion", "incidente_origen_id", "TEXT")
+    _ensure_column(cursor, "formularios_capacitacion", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+    _ensure_column(cursor, "eventos_calendario", "ics_evidencia_id", "TEXT")
+    _ensure_column(cursor, "eventos_calendario", "asistencias_json", "TEXT NOT NULL DEFAULT '[]'")
+    _ensure_column(cursor, "eventos_calendario", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+
+
 def init_schema():
+    """Crea (si faltan) las 17 tablas del agente en el motor configurado. Idempotente."""
+    if DB_ENGINE == "postgres":
+        _init_schema_postgres()
+    else:
+        _init_schema_sqlite()
+
+
+def _init_schema_postgres():
+    ddl = SCHEMA_POSTGRES_FILE.read_text(encoding="utf-8")
+    with get_db_connection() as conn:
+        # El DDL no lleva parámetros: se envía tal cual (sin traducción de marcadores).
+        conn._begin()
+        conn._raw.execute(ddl)
+        _ensure_columns(conn.cursor())
+
+
+def _init_schema_sqlite():
     with get_db_connection() as conn:
         cursor = conn.cursor()
 
@@ -305,20 +602,7 @@ def init_schema():
         """)
 
         # Migraciones seguras para bases de datos ya creadas
-        _ensure_column(cursor, "usuarios", "sede", "TEXT DEFAULT 'Sede Central'")
-        _ensure_column(cursor, "usuarios", "modalidad_contrato", "TEXT DEFAULT 'Docente'")
-        _ensure_column(cursor, "respuestas_formulario", "fase_evaluacion", "TEXT DEFAULT 'post'")
-        _ensure_column(cursor, "formacion_usuario", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
-        _ensure_column(cursor, "evidencias", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
-        _ensure_column(cursor, "evaluaciones_control", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
-        _ensure_column(cursor, "correos_enviados", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
-        _ensure_column(cursor, "matriculas_lms_mock", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
-        _ensure_column(cursor, "formularios_capacitacion", "puntaje_minimo", "REAL NOT NULL DEFAULT 70.0")
-        _ensure_column(cursor, "formularios_capacitacion", "incidente_origen_id", "TEXT")
-        _ensure_column(cursor, "formularios_capacitacion", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
-        _ensure_column(cursor, "eventos_calendario", "ics_evidencia_id", "TEXT")
-        _ensure_column(cursor, "eventos_calendario", "asistencias_json", "TEXT NOT NULL DEFAULT '[]'")
-        _ensure_column(cursor, "eventos_calendario", "periodo_anio", "INTEGER NOT NULL DEFAULT 2026")
+        _ensure_columns(cursor)
 
         conn.commit()
 

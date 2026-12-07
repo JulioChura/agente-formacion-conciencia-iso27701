@@ -21,6 +21,26 @@ def _resolve_backend_path(env_key: str, default_name: str) -> Path:
     return p.resolve() if p.is_absolute() else (BASE_DIR / p).resolve()
 
 
+def _env_bool(key: str, default: bool) -> bool:
+    raw = os.getenv(key)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on", "si", "sí")
+
+
+# Motor de persistencia: "sqlite" (standalone, por defecto) o "postgres" (plataforma multiagente,
+# esquema dedicado formacion_g1 con el rol de mínimo privilegio agente_g1).
+DB_ENGINE = os.getenv("DB_ENGINE", "sqlite").strip().lower()
+if DB_ENGINE not in ("sqlite", "postgres"):
+    raise RuntimeError(f"DB_ENGINE inválido: {DB_ENGINE!r} (use 'sqlite' o 'postgres')")
+PG_HOST = os.getenv("PG_HOST", "localhost")
+PG_PORT = int(os.getenv("PG_PORT", "5432"))
+PG_DB = os.getenv("PG_DB", "gestitel")
+PG_USER = os.getenv("PG_USER", "agente_g1")
+PG_PASSWORD = os.getenv("PG_PASSWORD", "")
+PG_SCHEMA = os.getenv("PG_SCHEMA", "formacion_g1").strip() or "formacion_g1"
+PG_POOL_MAX = int(os.getenv("PG_POOL_MAX", "20"))
+
 DB_PATH = _resolve_backend_path("DB_PATH", "agente.db")
 CHROMA_PATH = _resolve_backend_path("CHROMA_PATH", "chroma_db")
 EVIDENCIAS_PATH = _resolve_backend_path("EVIDENCIAS_PATH", "evidencias")
@@ -69,6 +89,18 @@ SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "jchuraaca@unsa.edu.pe").strip()
 
 # Despacho moderno vía Resend API (Directo a Gmail sin contraseñas de app)
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+
+# Interruptor global de salida física de correos (SMTP / Resend). En la plataforma multiagente se fija en
+# "false" (igual que G3_MAIL_SEND_ENABLED): cada envío se registra en correos_enviados con su SHA-256, sin
+# salir a la red. En standalone se mantiene el comportamiento histórico (true).
+G1_MAIL_SEND_ENABLED = _env_bool("G1_MAIL_SEND_ENABLED", True)
+
+# Tiempo máximo de espera de una respuesta LLM. El llm-gateway de la plataforma usa 120 s y reintenta
+# los 429 hasta 60 s, así que un corte a 30 s caía en la respuesta de contingencia sin esperar al gateway.
+LLM_HTTP_TIMEOUT = float(os.getenv("LLM_HTTP_TIMEOUT", "120"))
+
+# Si es true, el arranque falla cuando ChromaDB no está disponible (en vez de usar el emulador SQLite).
+G1_REQUIRE_CHROMA = _env_bool("G1_REQUIRE_CHROMA", False)
 
 # Asegurar directorios esenciales
 EVIDENCIAS_PATH.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ from typing import List, Dict, Any, Optional
 import httpx
 from pathlib import Path
 
-from config import CHROMA_PATH, DB_PATH, OLLAMA_HOST, OLLAMA_EMBED_MODEL
+from config import CHROMA_PATH, DB_PATH, G1_REQUIRE_CHROMA, OLLAMA_HOST, OLLAMA_EMBED_MODEL
 
 logger = logging.getLogger("rag")
 
@@ -83,6 +83,9 @@ try:
     CHROMA_DISPONIBLE = True
     logger.info("ChromaDB nativo inicializado con éxito (Embeddings semánticos ONNX rápidos).")
 except Exception as e:
+    if G1_REQUIRE_CHROMA:
+        # En la plataforma (Docker Linux) ChromaDB es obligatorio: no se crean tablas vectoriales en SQLite.
+        raise RuntimeError(f"G1_REQUIRE_CHROMA=true y ChromaDB no está disponible: {e}") from e
     logger.warning(f"ChromaDB no disponible ({e}). Activando motor vectorial SQLite compatible.")
 
 class SQLiteVectorCollection:
@@ -166,6 +169,17 @@ class SQLiteVectorCollection:
 if not CHROMA_DISPONIBLE:
     col_normas_iso = SQLiteVectorCollection("rag_normas_iso")
     col_politicas_negocio = SQLiteVectorCollection("rag_politicas_negocio")
+
+
+def estado_rag() -> Dict[str, Any]:
+    """Estado del motor RAG para /health (sin llamadas LLM: solo conteos locales)."""
+    estado: Dict[str, Any] = {"motor": "chromadb" if CHROMA_DISPONIBLE else "sqlite_fallback"}
+    try:
+        estado["normas_iso"] = col_normas_iso.count()
+        estado["politicas_negocio"] = col_politicas_negocio.count()
+    except Exception as exc:  # noqa: BLE001
+        estado["error"] = type(exc).__name__
+    return estado
 
 # ==============================================================================
 # HERRAMIENTAS RAG EXPUESTAS

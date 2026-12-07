@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 from auth import hash_password
 from brechas import REQUISITOS_ROL_ISO, calcular_matriz_brechas
+from config import DB_ENGINE
 from db import get_db_connection, init_schema
 from heatmap import calcular_mapa_calor
 from radar import calcular_radar_cobertura
@@ -806,7 +807,8 @@ def _validate():
         total_responses = conn.execute("SELECT count(*) AS total FROM respuestas_formulario").fetchone()["total"]
         total_events = conn.execute("SELECT count(*) AS total FROM eventos_calendario").fetchone()["total"]
         total_evaluations = conn.execute("SELECT count(*) AS total FROM evaluaciones_control").fetchone()["total"]
-        foreign_key_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+        # PostgreSQL valida las llaves foráneas en cada sentencia; PRAGMA solo existe en SQLite.
+        foreign_key_errors = conn.execute("PRAGMA foreign_key_check").fetchall() if DB_ENGINE == "sqlite" else []
 
     matriz = calcular_matriz_brechas(anio=2026)
     heatmap = calcular_mapa_calor(anio=2026)
@@ -854,7 +856,8 @@ def _print_summary(summary):
     matriz = summary["matriz"]
     heatmap = summary["heatmap"]
     radar = summary["radar"]
-    print("[OK] Base de datos SQLite poblada exitosamente:")
+    motor = "PostgreSQL (esquema formacion_g1)" if DB_ENGINE == "postgres" else "SQLite"
+    print("[OK] Base de datos " + motor + " poblada exitosamente:")
     print("   - Usuarios: " + str(summary["usuarios_totales"]) + " totales (" + str(summary["usuarios_activos"]) + " activos).")
     print("   - Asignaciones formativas: " + str(summary["asignaciones"]) + ".")
     print("   - Evidencias: " + str(summary["evidencias"]) + " | Matriculas LMS: " + str(summary["matriculas_lms"]) + ".")

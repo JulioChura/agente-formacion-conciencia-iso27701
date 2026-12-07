@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from langchain_core.messages import HumanMessage, AIMessage
 from langgraph.types import Command
 
-from config import AGENT_MODE, DEFAULT_PERIODO_ANIO, EVIDENCIAS_PATH, JWT_EXPIRATION_HOURS
+from config import AGENT_MODE, DB_ENGINE, DEFAULT_PERIODO_ANIO, EVIDENCIAS_PATH, JWT_EXPIRATION_HOURS
 from db import get_db_connection, init_schema, registrar_audit
 from schemas_pims import EventoPIMSInput, RegistrarAsistenciaRequest, ResponderFormularioRequest
 from auth import verify_password, create_access_token, get_current_user
@@ -930,10 +930,13 @@ async def descargar_evidencia_archivo(evidencia_id: str):
 
 @app.get("/health")
 async def health_check():
+    from rag import estado_rag
     return {
         "status": "ok",
         "agente": "G1_formacion_conciencia",
         "agent_mode": AGENT_MODE,
+        "db_engine": DB_ENGINE,
+        "rag": estado_rag(),
         "timestamp": datetime.now().isoformat(),
     }
 
