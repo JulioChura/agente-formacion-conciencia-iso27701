@@ -436,7 +436,7 @@ def generar_nivelacion_por_fallos(
     donde el usuario falló en una evaluación previa, genera su enlace nominal
     y envía notificación por correo electrónico.
     """
-    from mcp_externos.correo_mock import correo_enviar
+    from mcp_externos.correo_mock import enviar_correo as correo_enviar  # mismo alias que mcp_server.py
 
     with get_db_connection() as conn:
         form_orig = conn.execute("SELECT * FROM formularios_capacitacion WHERE id = ?", (form_id,)).fetchone()

@@ -12,6 +12,7 @@ from config import (
     OPENROUTER_BASE_URL,
     OLLAMA_HOST,
     OLLAMA_MODEL,
+    LLM_HTTP_TIMEOUT,
     env_path
 )
 
@@ -73,7 +74,7 @@ class LLMService:
             return LLMService._fallback_response(payload_messages, json_mode)
 
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=LLM_HTTP_TIMEOUT) as client:
                 resp = await client.post(url, headers=headers, json=body)
                 if resp.status_code == 200:
                     data = resp.json()
@@ -116,7 +117,7 @@ class LLMService:
             return
 
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=LLM_HTTP_TIMEOUT) as client:
                 async with client.stream("POST", url, headers=headers, json=body) as response:
                     if response.status_code != 200:
                         err_body = await response.aread()
@@ -124,6 +125,15 @@ class LLMService:
                         fallback_text = LLMService._fallback_response(payload_messages, False)
                         for word in fallback_text.split(" "):
                             yield word + " "
+                        return
+
+                    # El llm-gateway de la plataforma responde JSON completo aunque se pida stream=true:
+                    # en ese caso se entrega el contenido de una vez en lugar de devolver un texto vacío.
+                    if "application/json" in response.headers.get("content-type", ""):
+                        data = json.loads(await response.aread())
+                        content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                        if content:
+                            yield content
                         return
 
                     async for line in response.aiter_lines():

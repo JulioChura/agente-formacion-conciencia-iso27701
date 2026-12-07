@@ -7,7 +7,7 @@ import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import httpx
-from config import SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM_EMAIL, RESEND_API_KEY
+from config import SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM_EMAIL, RESEND_API_KEY, G1_MAIL_SEND_ENABLED
 from db import get_db_connection, registrar_audit
 
 logger = logging.getLogger("mcp_correo")
@@ -193,7 +193,10 @@ def enviar_correo(
 
             # Despacho físico real: prioriza SMTP Gmail gratuito (sin límites de trial Resend)
             skip_synthetic = os.getenv("SMTP_SKIP_SYNTHETIC", "true").lower() == "true"
-            if skip_synthetic and _es_correo_sintetico_unsa(d_email):
+            if not G1_MAIL_SEND_ENABLED:
+                # Modo seguro (G1_MAIL_SEND_ENABLED=false): evidencia en BD con SHA-256, sin SMTP ni Resend.
+                print(f" -> [SAFE MODE] Envio fisico deshabilitado: {d_email} registrado solo en BD.")
+            elif skip_synthetic and _es_correo_sintetico_unsa(d_email):
                 print(f" -> [SMTP] Dirección sintética de prueba ({d_email}): registrada en BD sin rebote SMTP.")
             else:
                 entregado, smtp_err = _despachar_smtp_real(
@@ -225,6 +228,7 @@ def enviar_correo(
         detalle={
             "lote_id": lote_id,
             "total_destinatarios": enviados_count,
+            "envio_fisico_habilitado": G1_MAIL_SEND_ENABLED,
             "asunto": asunto,
             "hash_sha256": contenido_hash
         }
@@ -238,6 +242,7 @@ def enviar_correo(
         "fisico_enviados": fisico_enviados,
         "fisico_errores": fisico_errores,
         "fallidos": 0,
+        "envio_fisico_habilitado": G1_MAIL_SEND_ENABLED,
         "hash_sha256": contenido_hash,
         "detalles": detalles_envio
     }
