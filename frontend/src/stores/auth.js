@@ -1,10 +1,11 @@
 import { defineStore } from 'pinia';
 import { api } from '../api';
+import { session } from '../session';
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    token: localStorage.getItem('pims_token') || null,
-    user: JSON.parse(localStorage.getItem('pims_user') || 'null')
+    token: session.getToken() || null,
+    user: JSON.parse(session.getUserRaw() || 'null')
   }),
   getters: {
     isAuthenticated: (state) => !!state.token,
@@ -16,8 +17,7 @@ export const useAuthStore = defineStore('auth', {
       const data = await api.login(email, password);
       this.token = data.access_token;
       this.user = data.user;
-      localStorage.setItem('pims_token', data.access_token);
-      localStorage.setItem('pims_user', JSON.stringify(data.user));
+      session.set(data.access_token, data.user);
       return data;
     },
     async checkAuth() {
@@ -25,7 +25,7 @@ export const useAuthStore = defineStore('auth', {
       try {
         const user = await api.getMe();
         this.user = user;
-        localStorage.setItem('pims_user', JSON.stringify(user));
+        session.setUser(user);
         return true;
       } catch (err) {
         this.logout();
@@ -35,8 +35,7 @@ export const useAuthStore = defineStore('auth', {
     logout() {
       this.token = null;
       this.user = null;
-      localStorage.removeItem('pims_token');
-      localStorage.removeItem('pims_user');
+      session.clear();
     }
   }
 });

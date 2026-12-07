@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import LoginView from '../views/LoginView.vue';
 import ChatView from '../views/ChatView.vue';
 import EvaluacionView from '../views/EvaluacionView.vue';
-import { useAuthStore } from '../stores/auth';
+import { session } from '../session';
 
 const routes = [
   {
@@ -28,12 +28,12 @@ const routes = [
 ];
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes
 });
 
 router.beforeEach((to, from, next) => {
-  const token = localStorage.getItem('pims_token');
+  const token = session.getToken();
   if (to.name === 'evaluacion' && (to.query.token || token)) {
     next();
   } else if (to.meta.requiresAuth && !token) {

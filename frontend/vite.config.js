@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
+// VITE_BASE=/g1-app/ al compilar para la plataforma multiagente; en standalone sigue siendo '/'.
 export default defineConfig({
+  base: process.env.VITE_BASE || '/',
   plugins: [vue()],
   server: {
     port: 5173,

@@ -1502,7 +1502,7 @@
                     </td>
                     <td>
                       <div class="d-flex gap-6 flex-wrap" style="align-items:center;">
-                        <a :href="`/evaluacion/${resultadosDetalle.formulario.id}?token=${extraerTokenUrl(inv.enlace_personal)}`" target="_blank">
+                        <a :href="appPath(`/evaluacion/${resultadosDetalle.formulario.id}?token=${extraerTokenUrl(inv.enlace_personal)}`)" target="_blank">
                           Abrir como {{ inv.user_id }}
                         </a>
                         <button
@@ -1747,6 +1747,7 @@ import Sidebar from '../components/Sidebar.vue';
 import ChatMessage from '../components/ChatMessage.vue';
 import TarjetaConfirmacion from '../components/TarjetaConfirmacion.vue';
 import ModalGoogleForm from '../components/ModalGoogleForm.vue';
+import { appPath } from '../session';
 
 const authStore = useAuthStore();
 const chatStore = useChatStore();

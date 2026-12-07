@@ -154,6 +154,7 @@
 import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api';
+import { session } from '../session';
 
 const route = useRoute();
 const router = useRouter();
@@ -214,7 +215,7 @@ async function descargarCertificado() {
 }
 
 function volverAlPortal() {
-  const hasToken = localStorage.getItem('pims_token');
+  const hasToken = session.getToken();
   router.push(hasToken ? '/chat' : '/login');
 }
 </script>

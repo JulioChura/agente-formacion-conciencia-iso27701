@@ -1,7 +1,10 @@
-const API_BASE = ''; // Usa el proxy configurado en vite.config.js o relativo
+import { session, appPath } from './session';
+
+// '' en standalone (proxy de vite.config.js); '/api/g1' en la plataforma multiagente (proxy aislado).
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
 function getHeaders() {
-  const token = localStorage.getItem('pims_token');
+  const token = session.getToken();
   const headers = { 'Content-Type': 'application/json' };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
@@ -69,9 +72,8 @@ export const api = {
       });
 
       if (response.status === 401) {
-        localStorage.removeItem('pims_token');
-        localStorage.removeItem('pims_user');
-        window.location.href = '/login';
+        session.clear();
+        window.location.href = appPath('/login');
         throw new Error('Sesión no válida o expirada. Redirigiendo a inicio de sesión...');
       }
 
@@ -334,7 +336,7 @@ export const api = {
   },
 
   async descargarArchivoAutenticado(endpointPath, fallbackFilename) {
-    const token = localStorage.getItem('pims_token');
+    const token = session.getToken();
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const res = await fetch(`${API_BASE}${endpointPath}`, { headers });
     if (!res.ok) {
