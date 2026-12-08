@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List
 
 from config import DEFAULT_PERIODO_ANIO, SEDES_UNSA
-from db import get_db_connection, registrar_audit
+from db import fuente, fuente_bd, get_db_connection, registrar_audit
 from llm_service import LLMService
 
 logger = logging.getLogger("brechas")
@@ -214,7 +214,7 @@ def calcular_matriz_brechas(
     sede_norm = sede_filtro.strip() if (sede_filtro and sede_filtro.strip().lower() not in ("", "todas")) else None
     with get_db_connection() as conn:
         usuarios_todos = conn.execute(
-            "SELECT id, nombre, email, rol, facultad, departamento, COALESCE(sede, 'Sede Central') AS sede, COALESCE(modalidad_contrato, 'Docente') AS modalidad_contrato, created_at FROM usuarios WHERE activo = 1"
+            f"SELECT id, nombre, email, rol, facultad, departamento, COALESCE(sede, 'Sede Central') AS sede, COALESCE(modalidad_contrato, 'Docente') AS modalidad_contrato, created_at FROM {fuente('usuarios')} WHERE activo = 1"
         ).fetchall()
         usuarios_todos = [
             u for u in usuarios_todos
@@ -222,18 +222,18 @@ def calcular_matriz_brechas(
         ]
 
         asignaciones_raw = conn.execute(
-            "SELECT * FROM formacion_usuario WHERE periodo_anio = ?",
+            f"SELECT * FROM {fuente('formacion_usuario')} WHERE periodo_anio = ?",
             (periodo,)
         ).fetchall()
 
         respuestas_todas = conn.execute(
-            """
+            f"""
             SELECT rf.user_id, rf.puntaje_obtenido, rf.aprobado, COALESCE(rf.fase_evaluacion, 'post') AS fase_evaluacion,
                    fc.curso_id, u.rol, COALESCE(u.sede, 'Sede Central') AS sede,
                    COALESCE(u.modalidad_contrato, 'Docente') AS modalidad_contrato
-            FROM respuestas_formulario rf
+            FROM {fuente('respuestas_formulario')} rf
             JOIN formularios_capacitacion fc ON rf.form_id = fc.id
-            JOIN usuarios u ON rf.user_id = u.id
+            JOIN {fuente('usuarios')} u ON rf.user_id = u.id
             WHERE rf.periodo_anio = ?
             """,
             (periodo,)

@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List
 
 from config import DEFAULT_PERIODO_ANIO, SEDES_UNSA
-from db import get_db_connection, registrar_audit
+from db import fuente, fuente_bd, get_db_connection, registrar_audit
 from llm_service import LLMService
 from brechas import REQUISITOS_ROL_ISO
 
@@ -107,7 +107,7 @@ def calcular_mapa_calor(
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         usuarios = conn.execute(
-            "SELECT id, nombre, email, rol, facultad, departamento, sede, modalidad_contrato, created_at FROM usuarios WHERE activo = 1"
+            f"SELECT id, nombre, email, rol, facultad, departamento, sede, modalidad_contrato, created_at FROM {fuente('usuarios')} WHERE activo = 1"
         ).fetchall()
         usuarios = [
             u for u in usuarios
@@ -115,12 +115,12 @@ def calcular_mapa_calor(
         ]
 
         asignaciones = conn.execute(
-            "SELECT user_id, formacion_id, estado FROM formacion_usuario WHERE periodo_anio = ?",
+            f"SELECT user_id, formacion_id, estado FROM {fuente('formacion_usuario')} WHERE periodo_anio = ?",
             (periodo,)
         ).fetchall()
 
         respuestas_todas = conn.execute(
-            "SELECT puntaje_obtenido, aprobado, indice_percepcion, COALESCE(fase_evaluacion, 'post') AS fase_evaluacion FROM respuestas_formulario WHERE periodo_anio = ?",
+            f"SELECT puntaje_obtenido, aprobado, indice_percepcion, COALESCE(fase_evaluacion, 'post') AS fase_evaluacion FROM {fuente('respuestas_formulario')} WHERE periodo_anio = ?",
             (periodo,)
         ).fetchall()
     respuestas_eval = [r for r in respuestas_todas if r["fase_evaluacion"] != "pre"]

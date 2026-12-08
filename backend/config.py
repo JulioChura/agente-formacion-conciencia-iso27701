@@ -102,6 +102,16 @@ LLM_HTTP_TIMEOUT = float(os.getenv("LLM_HTTP_TIMEOUT", "120"))
 # Si es true, el arranque falla cuando ChromaDB no está disponible (en vez de usar el emulador SQLite).
 G1_REQUIRE_CHROMA = _env_bool("G1_REQUIRE_CHROMA", False)
 
+# Origen de la historia de capacitación que leen las analíticas (brechas, radar, mapa de calor) y las demos:
+#   local -> tablas propias del agente (usuarios, formacion_usuario, respuestas_formulario)
+#   demo  -> esquema compartido Gestitel demo.core_training* (vistas formacion_g1.v_demo_*, migración 005 de la
+#            plataforma multiagente). Solo con DB_ENGINE=postgres.
+G1_TRAINING_SOURCE = os.getenv("G1_TRAINING_SOURCE", "local").strip().lower()
+if G1_TRAINING_SOURCE not in ("local", "demo"):
+    raise RuntimeError(f"G1_TRAINING_SOURCE inválido: {G1_TRAINING_SOURCE!r} (use 'local' o 'demo')")
+if G1_TRAINING_SOURCE == "demo" and DB_ENGINE != "postgres":
+    raise RuntimeError("G1_TRAINING_SOURCE=demo requiere DB_ENGINE=postgres")
+
 # Asegurar directorios esenciales
 EVIDENCIAS_PATH.mkdir(parents=True, exist_ok=True)
 CHROMA_PATH.mkdir(parents=True, exist_ok=True)

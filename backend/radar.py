@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List
 
 from config import DEFAULT_PERIODO_ANIO, SEDES_UNSA
-from db import get_db_connection, registrar_audit
+from db import fuente, fuente_bd, get_db_connection, registrar_audit
 from llm_service import LLMService
 
 logger = logging.getLogger("radar")
@@ -74,7 +74,7 @@ def calcular_radar_cobertura(
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         # 1. Padrón de usuarios vigentes en el periodo
-        query_users = "SELECT id, nombre, email, rol, facultad, departamento, sede, modalidad_contrato, created_at FROM usuarios WHERE activo = 1"
+        query_users = f"SELECT id, nombre, email, rol, facultad, departamento, sede, modalidad_contrato, created_at FROM {fuente('usuarios')} WHERE activo = 1"
         params_u = []
         if facultad_filtro and facultad_filtro != "todas":
             query_users += " AND facultad = ?"
@@ -87,11 +87,11 @@ def calcular_radar_cobertura(
 
         # 2. Asignaciones de formación del periodo
         asignaciones_raw = conn.execute(
-            """
+            f"""
             SELECT fu.id, fu.user_id, fu.formacion_id, fu.estado, fu.fecha_asignacion, fu.fecha_completado,
                    f.titulo, f.control_iso
-            FROM formacion_usuario fu
-            JOIN formaciones f ON fu.formacion_id = f.id
+            FROM {fuente('formacion_usuario')} fu
+            JOIN {fuente('formaciones')} f ON fu.formacion_id = f.id
             WHERE fu.periodo_anio = ?
             """,
             (periodo,)

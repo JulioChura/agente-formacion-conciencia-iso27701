@@ -13,7 +13,7 @@ from state import PIMSState
 from prompts import SYSTEM_PROMPT, INTENT_CLASSIFICATION_PROMPT
 from rag import buscar_normativa_iso, buscar_politica_negocio
 from mcp_client import MCPClient
-from db import get_db_connection
+from db import fuente, get_db_connection
 from actions import registrar_accion_pendiente, ejecutar_accion_preparada, is_approval_text, check_approval_semantic
 from llm_service import LLMService
 from skill_loader import cargar_skill_definicion
@@ -27,7 +27,17 @@ checkpointer = MemorySaver()
 logger.info("Checkpointer MemorySaver configurado para LangGraph.")
 
 
+_SEDES_CLAVE = (("caman", "Filial Camaná"), ("mollendo", "Filial Mollendo"), ("pedregal", "Filial El Pedregal"),
+                ("central", "Sede Central"))
+
+
 def _normalizar_sede(raw_sede: Optional[str], texto: str = "") -> Optional[str]:
+    # Una pregunta comparativa que nombra varias sedes (o «por sede», «filiales») abarca todas: sin filtro.
+    for cand in (raw_sede or "", texto or ""):
+        low = cand.strip().lower()
+        if sum(1 for clave, _ in _SEDES_CLAVE if clave in low) >= 2 or any(
+                w in low for w in ("por sede", "sedes", "filiales", "todas las sedes")):
+            return None
     for cand in (raw_sede or "", texto or ""):
         low = cand.strip().lower()
         if not low:
@@ -577,19 +587,19 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
                 SELECT id, nombre, email, rol, facultad,
                        COALESCE(sede, 'Sede Central') AS sede,
                        COALESCE(modalidad_contrato, rol) AS modalidad_contrato
-                FROM usuarios WHERE activo = 1 AND rol = ? ORDER BY {_prioridad_real_sql()}, id
+                FROM {fuente('usuarios')} WHERE activo = 1 AND rol = ? ORDER BY {_prioridad_real_sql()}, id
                 """,
                 (est_norm,),
             ).fetchall()
             asig_est = conn.execute(
-                "SELECT user_id, formacion_id, estado FROM formacion_usuario WHERE periodo_anio = ?",
+                f"SELECT user_id, formacion_id, estado FROM {fuente('formacion_usuario')} WHERE periodo_anio = ?",
                 (DEFAULT_PERIODO_ANIO,),
             ).fetchall()
             low_resps = conn.execute(
-                """
+                f"""
                 SELECT rf.user_id, rf.puntaje_obtenido, rf.respuestas_json
-                FROM respuestas_formulario rf
-                JOIN usuarios u ON rf.user_id = u.id
+                FROM {fuente('respuestas_formulario')} rf
+                JOIN {fuente('usuarios')} u ON rf.user_id = u.id
                 WHERE u.rol = ? AND rf.periodo_anio = ? AND COALESCE(rf.fase_evaluacion, 'post') != 'pre' AND rf.aprobado = 0
                 """,
                 (est_norm, DEFAULT_PERIODO_ANIO),
@@ -1060,10 +1070,10 @@ async def node_prepare_action(state: PIMSState) -> Dict[str, Any]:
             if eje_meta:
                 cursos_eje = set(eje_meta["cursos_asociados"])
                 with get_db_connection() as conn:
-                    u_q = f"SELECT id, nombre, email, rol, facultad FROM usuarios WHERE activo = 1 ORDER BY {_prioridad_real_sql()}, id"
+                    u_q = f"SELECT id, nombre, email, rol, facultad FROM {fuente('usuarios')} WHERE activo = 1 ORDER BY {_prioridad_real_sql()}, id"
                     activos = conn.execute(u_q).fetchall()
                     asig_rows = conn.execute(
-                        "SELECT user_id, formacion_id, estado FROM formacion_usuario WHERE periodo_anio = ?",
+                        f"SELECT user_id, formacion_id, estado FROM {fuente('formacion_usuario')} WHERE periodo_anio = ?",
                         (DEFAULT_PERIODO_ANIO,),
                     ).fetchall()
                 estado_map = {(a["user_id"], a["formacion_id"]): a["estado"] for a in asig_rows}
@@ -1376,12 +1386,12 @@ async def node_generate_response(state: PIMSState) -> Dict[str, Any]:
             )
             with get_db_connection() as conn:
                 reincidentes = conn.execute(
-                    """
+                    f"""
                     SELECT u.id, u.nombre, u.rol, a25.formacion_id
-                    FROM formacion_usuario a25
-                    JOIN formacion_usuario a26
+                    FROM {fuente('formacion_usuario')} a25
+                    JOIN {fuente('formacion_usuario')} a26
                       ON a25.user_id = a26.user_id AND a25.formacion_id = a26.formacion_id
-                    JOIN usuarios u ON u.id = a25.user_id
+                    JOIN {fuente('usuarios')} u ON u.id = a25.user_id
                     WHERE a25.periodo_anio = 2025 AND a25.estado = 'vencido'
                       AND a26.periodo_anio = 2026 AND a26.estado = 'vencido'
                     """

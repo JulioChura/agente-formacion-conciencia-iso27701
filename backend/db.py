@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Generator, Any
-from config import DB_ENGINE, DB_PATH
+from config import DB_ENGINE, DB_PATH, G1_TRAINING_SOURCE
 
 logger = logging.getLogger("db")
 
@@ -254,6 +254,29 @@ def _get_pg_connection() -> Generator[_PGConnection, None, None]:
 # ==============================================================================
 # CONEXIÓN (despacho por motor)
 # ==============================================================================
+# Tablas cuya historia puede leerse desde el PostgreSQL compartido (demo.core_training*) en lugar de las propias.
+_TABLAS_DEMO = {"usuarios", "formaciones", "formacion_usuario", "respuestas_formulario"}
+
+
+def fuente(tabla: str) -> str:
+    """Nombre a usar en las LECTURAS analíticas de ``tabla``.
+
+    Con G1_TRAINING_SOURCE=demo devuelve la vista ``v_demo_<tabla>`` (misma forma que la tabla del agente, datos en
+    demo.auth_user / core_userprofile / core_training / core_trainingassignment / core_trainingexamattempt).
+    Las escrituras siempre van a las tablas propias: la base de datos las publica en demo con triggers.
+    """
+    if tabla not in _TABLAS_DEMO:
+        raise ValueError(f"tabla sin fuente alternativa: {tabla}")
+    return f"v_demo_{tabla}" if G1_TRAINING_SOURCE == "demo" else tabla
+
+
+def fuente_bd() -> str:
+    """Etiqueta del origen de datos para las respuestas de las herramientas."""
+    if G1_TRAINING_SOURCE == "demo":
+        return "postgresql_compartido_demo.core_training"
+    return "postgresql_formacion_g1" if DB_ENGINE == "postgres" else "sqlite_local"
+
+
 @contextmanager
 def get_db_connection() -> Generator[Any, None, None]:
     if DB_ENGINE == "postgres":

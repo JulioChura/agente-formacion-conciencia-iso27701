@@ -12,7 +12,7 @@ from fpdf import FPDF
 
 from brechas import REQUISITOS_ROL_ISO, calcular_matriz_brechas
 from config import DEFAULT_PERIODO_ANIO, EVIDENCIAS_PATH, PLANTILLAS_BASE_PATH
-from db import get_db_connection, registrar_audit
+from db import fuente, fuente_bd, get_db_connection, registrar_audit
 
 logger = logging.getLogger("exportador")
 
@@ -165,7 +165,7 @@ def exportar_plan_capacitacion_docx(
             (periodo,),
         ).fetchall()
         asignaciones = conn.execute(
-            "SELECT * FROM formacion_usuario WHERE periodo_anio = ?",
+            f"SELECT * FROM {fuente('formacion_usuario')} WHERE periodo_anio = ?",
             (periodo,),
         ).fetchall()
 
@@ -684,10 +684,10 @@ def exportar_registro_formulario_pdf(
             raise ValueError(f"Formulario no encontrado: {form_id}")
 
         respuestas = conn.execute(
-            """
+            f"""
             SELECT rf.*, u.nombre, u.email, u.rol, u.facultad
-            FROM respuestas_formulario rf
-            JOIN usuarios u ON rf.user_id = u.id
+            FROM {fuente('respuestas_formulario')} rf
+            JOIN {fuente('usuarios')} u ON rf.user_id = u.id
             WHERE rf.form_id = ? AND rf.id NOT LIKE 'resp_pre_%'
             ORDER BY rf.submitted_at DESC
             """,
@@ -823,26 +823,26 @@ def exportar_muestra_registro_docx(
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         filas_sql = conn.execute(
-            """
+            f"""
             SELECT u.id, u.nombre, u.rol, COALESCE(u.sede, 'Sede Central') AS sede,
                    COALESCE(u.modalidad_contrato, 'Docente') AS modalidad_contrato,
                    fu.formacion_id, f.titulo AS curso_titulo, fu.estado,
                    COALESCE(fu.fecha_completado, fu.fecha_vencimiento) AS fecha_ref,
                    (SELECT ROUND(AVG(rf.puntaje_obtenido), 1)
-                    FROM respuestas_formulario rf
+                    FROM {fuente('respuestas_formulario')} rf
                     JOIN formularios_capacitacion fc ON fc.id = rf.form_id
                     WHERE rf.user_id = u.id AND rf.periodo_anio = ?
                       AND COALESCE(rf.fase_evaluacion, 'post') = 'pre'
                       AND (fc.curso_id = fu.formacion_id OR fc.curso_id IS NOT NULL)) AS nota_pre,
                    (SELECT ROUND(AVG(rf.puntaje_obtenido), 1)
-                    FROM respuestas_formulario rf
+                    FROM {fuente('respuestas_formulario')} rf
                     JOIN formularios_capacitacion fc ON fc.id = rf.form_id
                     WHERE rf.user_id = u.id AND rf.periodo_anio = ?
                       AND COALESCE(rf.fase_evaluacion, 'post') = 'post'
                       AND fc.curso_id = fu.formacion_id) AS nota_post_curso
-            FROM formacion_usuario fu
-            JOIN usuarios u ON u.id = fu.user_id
-            JOIN formaciones f ON f.id = fu.formacion_id
+            FROM {fuente('formacion_usuario')} fu
+            JOIN {fuente('usuarios')} u ON u.id = fu.user_id
+            JOIN {fuente('formaciones')} f ON f.id = fu.formacion_id
             WHERE fu.periodo_anio = ? AND u.activo = 1
             ORDER BY
                 CASE WHEN u.id LIKE 'usuario.%' OR u.id = 'churajulio68' THEN 0 ELSE 1 END,

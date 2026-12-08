@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 
 from config import DEFAULT_PERIODO_ANIO, PUBLIC_FORMS_BASE_URL
-from db import get_db_connection, registrar_audit
+from db import fuente, fuente_bd, get_db_connection, registrar_audit
 from mcp_externos.lms_mock import actualizar_estado_lms, matricular as lms_matricular
 from mcp_externos.correo_mock import enviar_correo as correo_enviar
 from mcp_externos.evidencias_mock import guardar_evidencia as evidencia_guardar
@@ -126,16 +126,16 @@ def consultar_estado_formacion(user_id: str, anio: Optional[int] = None) -> dict
     """
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
-        user = conn.execute("SELECT id, nombre, rol, facultad, email FROM usuarios WHERE id = ?", (user_id,)).fetchone()
+        user = conn.execute(f"SELECT id, nombre, rol, facultad, email FROM {fuente('usuarios')} WHERE id = ?", (user_id,)).fetchone()
         if not user:
             return {"status": "error", "message": f"Usuario no encontrado: {user_id}"}
 
         cursos = conn.execute(
-            """
+            f"""
             SELECT fu.id as asignacion_id, f.id as formacion_id, f.titulo, f.control_iso,
                    fu.estado, fu.fecha_asignacion, fu.fecha_vencimiento, fu.certificado_url, fu.periodo_anio
-            FROM formacion_usuario fu
-            JOIN formaciones f ON fu.formacion_id = f.id
+            FROM {fuente('formacion_usuario')} fu
+            JOIN {fuente('formaciones')} f ON fu.formacion_id = f.id
             WHERE fu.user_id = ? AND fu.periodo_anio = ?
             ORDER BY fu.fecha_vencimiento ASC
             """,
@@ -181,12 +181,12 @@ def generar_reporte_conciencia(facultad: Optional[str] = None, anio: Optional[in
     with get_db_connection() as conn:
         if facultad and facultad.lower() not in ("todas", "global", "unsa"):
             usuarios = conn.execute(
-                "SELECT id, nombre, rol, facultad FROM usuarios WHERE facultad LIKE ? AND activo = 1",
+                f"SELECT id, nombre, rol, facultad FROM {fuente('usuarios')} WHERE facultad LIKE ? AND activo = 1",
                 (f"%{facultad}%",)
             ).fetchall()
             alcance = f"Facultad: {facultad}"
         else:
-            usuarios = conn.execute("SELECT id, nombre, rol, facultad FROM usuarios WHERE activo = 1").fetchall()
+            usuarios = conn.execute(f"SELECT id, nombre, rol, facultad FROM {fuente('usuarios')} WHERE activo = 1").fetchall()
             alcance = "Toda la UNSA"
 
         user_ids = [u["id"] for u in usuarios]
@@ -203,7 +203,7 @@ def generar_reporte_conciencia(facultad: Optional[str] = None, anio: Optional[in
 
         # Métricas formaciones del periodo
         cursos_asignados = conn.execute(
-            f"SELECT estado, count(*) as count FROM formacion_usuario WHERE periodo_anio = ? AND user_id IN ({placeholders}) GROUP BY estado",
+            f"SELECT estado, count(*) as count FROM {fuente('formacion_usuario')} WHERE periodo_anio = ? AND user_id IN ({placeholders}) GROUP BY estado",
             [periodo] + user_ids
         ).fetchall()
 
@@ -814,8 +814,13 @@ def consultar_comparativa_pims(
 
     # Pre vs Post por ciclo 2024-2026
     pre_post_ciclos = []
+    por_sede_por_anio: Dict[str, Any] = {}
     for yr in (2024, 2025, 2026):
         b_yr = mb if yr == periodo else calcular_matriz_brechas(anio=yr, incluir_evolucion=False)
+        sedes_yr = b_yr.get("por_sede", [])
+        if sede:
+            sedes_yr = [s for s in sedes_yr if sede.lower() in s["sede"].lower()] or sedes_yr
+        por_sede_por_anio[str(yr)] = sedes_yr
         pp = b_yr.get("evolucion_pre_post", {})
         pre_post_ciclos.append({
             "anio": yr,
@@ -836,12 +841,13 @@ def consultar_comparativa_pims(
 
     return {
         "status": "success",
-        "fuente_bd": "sqlite_local",
+        "fuente_bd": fuente_bd(),
         "periodo_consultado": periodo,
         "sede_filtro": sede or "Todas",
         "dimension": dimension,
         "evolucion_2024_2026": pre_post_ciclos,
         "por_sede": por_sede,
+        "por_sede_por_anio": por_sede_por_anio,
         "radar_sedes": rad.get("sedes", []),
         "heatmap_sedes": hm.get("sedes_riesgo", []),
         "docentes_vs_administrativos_cas": mb.get("comparativa_docentes_cas", {}),
@@ -871,10 +877,10 @@ def segmentar_responsables_estatus(
     periodo = int(anio or DEFAULT_PERIODO_ANIO)
     with get_db_connection() as conn:
         usuarios = conn.execute(
-            """
+            f"""
             SELECT id, nombre, email, rol, facultad, COALESCE(sede, 'Sede Central') AS sede,
                    COALESCE(modalidad_contrato, 'Docente') AS modalidad_contrato
-            FROM usuarios
+            FROM {fuente('usuarios')}
             WHERE activo = 1
             ORDER BY
               CASE
@@ -886,13 +892,13 @@ def segmentar_responsables_estatus(
             """
         ).fetchall()
         asigs = conn.execute(
-            "SELECT user_id, formacion_id, estado FROM formacion_usuario WHERE periodo_anio = ?",
+            f"SELECT user_id, formacion_id, estado FROM {fuente('formacion_usuario')} WHERE periodo_anio = ?",
             (periodo,),
         ).fetchall()
         reprob_rows = conn.execute(
-            """
+            f"""
             SELECT rf.user_id, fc.curso_id, rf.puntaje_obtenido
-            FROM respuestas_formulario rf
+            FROM {fuente('respuestas_formulario')} rf
             JOIN formularios_capacitacion fc ON rf.form_id = fc.id
             WHERE rf.periodo_anio = ? AND COALESCE(rf.fase_evaluacion, 'post') = 'post' AND rf.aprobado = 0
             """,
@@ -971,6 +977,7 @@ def segmentar_responsables_estatus(
 
     return {
         "status": "success",
+        "fuente_bd": fuente_bd(),
         "periodo_anio": periodo,
         "sede_filtro": sede or "Todas",
         "conteos": {k: len(v) for k, v in grupos.items()},
