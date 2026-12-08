@@ -7,7 +7,9 @@ from typing import List, Dict, Any, Optional
 import httpx
 from pathlib import Path
 
-from config import CHROMA_PATH, DB_PATH, G1_REQUIRE_CHROMA, OLLAMA_HOST, OLLAMA_EMBED_MODEL
+import threading
+
+from config import CHROMA_PATH, DB_PATH, G1_RAG_ENGINE, G1_REQUIRE_CHROMA, OLLAMA_HOST, OLLAMA_EMBED_MODEL
 
 logger = logging.getLogger("rag")
 
@@ -66,27 +68,28 @@ class ResilientOllamaEmbedding:
 embed_fn = ResilientOllamaEmbedding()
 
 # ==============================================================================
-# MOTOR VECTORIAL CHROMA O FALLBACK SQLITE (Para Windows sin C++ Build Tools)
+# MOTOR VECTORIAL: POSTGRESQL (plataforma) | CHROMA O FALLBACK SQLITE (standalone con SQLite)
 # ==============================================================================
 CHROMA_DISPONIBLE = False
-try:
-    import chromadb
-    chroma_client = chromadb.PersistentClient(path=str(CHROMA_PATH))
-    col_normas_iso = chroma_client.get_or_create_collection(
-        name="normas_iso",
-        metadata={"descripcion": "Normas ISO y Regulación Peruana"}
-    )
-    col_politicas_negocio = chroma_client.get_or_create_collection(
-        name="politicas_negocio",
-        metadata={"descripcion": "Políticas Internas UNSA"}
-    )
-    CHROMA_DISPONIBLE = True
-    logger.info("ChromaDB nativo inicializado con éxito (Embeddings semánticos ONNX rápidos).")
-except Exception as e:
-    if G1_REQUIRE_CHROMA:
-        # En la plataforma (Docker Linux) ChromaDB es obligatorio: no se crean tablas vectoriales en SQLite.
-        raise RuntimeError(f"G1_REQUIRE_CHROMA=true y ChromaDB no está disponible: {e}") from e
-    logger.warning(f"ChromaDB no disponible ({e}). Activando motor vectorial SQLite compatible.")
+if G1_RAG_ENGINE == "chroma":
+    try:
+        import chromadb
+        chroma_client = chromadb.PersistentClient(path=str(CHROMA_PATH))
+        col_normas_iso = chroma_client.get_or_create_collection(
+            name="normas_iso",
+            metadata={"descripcion": "Normas ISO y Regulación Peruana"}
+        )
+        col_politicas_negocio = chroma_client.get_or_create_collection(
+            name="politicas_negocio",
+            metadata={"descripcion": "Políticas Internas UNSA"}
+        )
+        CHROMA_DISPONIBLE = True
+        logger.info("ChromaDB nativo inicializado con éxito (Embeddings semánticos ONNX rápidos).")
+    except Exception as e:
+        if G1_REQUIRE_CHROMA:
+            # Si se exige ChromaDB, no se cae al emulador SQLite.
+            raise RuntimeError(f"G1_REQUIRE_CHROMA=true y ChromaDB no está disponible: {e}") from e
+        logger.warning(f"ChromaDB no disponible ({e}). Activando motor vectorial SQLite compatible.")
 
 class SQLiteVectorCollection:
     """
@@ -166,14 +169,150 @@ class SQLiteVectorCollection:
             "distances": [[1.0 - r[0] for r in top_k]]
         }
 
-if not CHROMA_DISPONIBLE:
+
+# ==============================================================================
+# MOTOR VECTORIAL POSTGRESQL (G1_RAG_ENGINE=postgres)
+# ==============================================================================
+MODELO_EMBEDDING = "onnx/all-MiniLM-L6-v2"
+_onnx_ef = None
+_onnx_lock = threading.Lock()
+
+
+def _embed_onnx(textos: List[str]):
+    """Embeddings locales con el mismo modelo ONNX que usa ChromaDB por defecto (384 dim, 0 tokens LLM)."""
+    global _onnx_ef
+    import numpy as np
+    with _onnx_lock:
+        if _onnx_ef is None:
+            from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+            _onnx_ef = DefaultEmbeddingFunction()
+        vectores = _onnx_ef(list(textos))
+    return [np.asarray(v, dtype=np.float32) for v in vectores]
+
+
+def _sql_sin_comentarios(ruta: Path) -> str:
+    return "\n".join(l for l in ruta.read_text(encoding="utf-8").splitlines() if not l.lstrip().startswith("--"))
+
+
+class PostgresVectorCollection:
+    """
+    Colección vectorial en la tabla rag_fragmentos de la base PostgreSQL del agente (sql/rag_postgres.sql).
+    Misma interfaz que una colección de ChromaDB (count, add, upsert, query) y los mismos resultados:
+    embeddings ONNX all-MiniLM-L6-v2 y distancia L2 al cuadrado. Sin pgvector: la matriz de embeddings
+    se carga una vez en memoria (numpy) y se recarga solo si la colección cambia.
+    """
+    _tabla_lista = False
+    _ddl_lock = threading.Lock()
+
+    def __init__(self, nombre: str):
+        self.nombre = nombre
+        self._lock = threading.Lock()
+        self._firma = None
+        self._ids: List[str] = []
+        self._docs: List[str] = []
+        self._metas: List[Dict[str, Any]] = []
+        self._matriz = None
+
+    @classmethod
+    def _asegurar_tabla(cls):
+        if cls._tabla_lista:
+            return
+        with cls._ddl_lock:
+            if cls._tabla_lista:
+                return
+            from db import get_db_connection
+            with get_db_connection() as conn:
+                conn.execute(_sql_sin_comentarios(Path(__file__).parent / "sql" / "rag_postgres.sql"))
+                conn.commit()
+            cls._tabla_lista = True
+
+    def count(self) -> int:
+        self._asegurar_tabla()
+        from db import get_db_connection
+        with get_db_connection() as conn:
+            row = conn.execute("SELECT count(*) AS n FROM rag_fragmentos WHERE coleccion = ?", (self.nombre,)).fetchone()
+        return int(row["n"])
+
+    def add(self, documents: List[str], metadatas: List[Dict[str, Any]], ids: List[str]):
+        self.upsert(documents, metadatas, ids)
+
+    def upsert(self, documents: List[str], metadatas: List[Dict[str, Any]], ids: List[str]):
+        self._asegurar_tabla()
+        from db import get_db_connection
+        vectores = _embed_onnx(documents)
+        filas = [
+            (self.nombre, doc_id, doc, json.dumps(meta or {}, ensure_ascii=False), [float(x) for x in vec], MODELO_EMBEDDING)
+            for doc_id, doc, meta, vec in zip(ids, documents, metadatas, vectores)
+        ]
+        with get_db_connection() as conn:
+            conn.executemany(
+                """
+                INSERT INTO rag_fragmentos (coleccion, id, documento, metadata, embedding, modelo)
+                VALUES (?, ?, ?, ?::jsonb, ?::real[], ?)
+                ON CONFLICT (coleccion, id) DO UPDATE
+                   SET documento = EXCLUDED.documento, metadata = EXCLUDED.metadata,
+                       embedding = EXCLUDED.embedding, modelo = EXCLUDED.modelo, actualizado_at = now()
+                """,
+                filas,
+            )
+            conn.commit()
+
+    def _cargar(self):
+        import numpy as np
+        from db import get_db_connection
+        with get_db_connection() as conn:
+            f = conn.execute(
+                "SELECT count(*) AS n, max(actualizado_at)::text AS t FROM rag_fragmentos WHERE coleccion = ?",
+                (self.nombre,),
+            ).fetchone()
+            firma = (f["n"], f["t"])
+            if firma == self._firma:
+                return
+            filas = conn.execute(
+                "SELECT id, documento, metadata, embedding FROM rag_fragmentos WHERE coleccion = ? ORDER BY id",
+                (self.nombre,),
+            ).fetchall()
+        self._ids = [r["id"] for r in filas]
+        self._docs = [r["documento"] for r in filas]
+        self._metas = [r["metadata"] if isinstance(r["metadata"], dict) else json.loads(r["metadata"] or "{}") for r in filas]
+        self._matriz = np.asarray([r["embedding"] for r in filas], dtype=np.float32) if filas else None
+        self._firma = firma
+
+    def query(self, query_texts: List[str], n_results: int = 5) -> Dict[str, Any]:
+        vacio = {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
+        if not query_texts:
+            return vacio
+        import numpy as np
+        self._asegurar_tabla()
+        with self._lock:
+            self._cargar()
+            if self._matriz is None:
+                return vacio
+            q = _embed_onnx([query_texts[0]])[0]
+            dist = ((self._matriz - q) ** 2).sum(axis=1)
+            orden = np.argsort(dist, kind="stable")[: max(0, min(n_results, len(dist)))]
+            return {
+                "ids": [[self._ids[i] for i in orden]],
+                "documents": [[self._docs[i] for i in orden]],
+                "metadatas": [[self._metas[i] for i in orden]],
+                "distances": [[float(dist[i]) for i in orden]],
+            }
+
+if G1_RAG_ENGINE == "postgres":
+    col_normas_iso = PostgresVectorCollection("normas_iso")
+    col_politicas_negocio = PostgresVectorCollection("politicas_negocio")
+    MOTOR_RAG = "postgresql"
+elif CHROMA_DISPONIBLE:
+    MOTOR_RAG = "chromadb"
+else:
     col_normas_iso = SQLiteVectorCollection("rag_normas_iso")
     col_politicas_negocio = SQLiteVectorCollection("rag_politicas_negocio")
+    MOTOR_RAG = "sqlite_fallback"
 
 
 def estado_rag() -> Dict[str, Any]:
     """Estado del motor RAG para /health (sin llamadas LLM: solo conteos locales)."""
-    estado: Dict[str, Any] = {"motor": "chromadb" if CHROMA_DISPONIBLE else "sqlite_fallback"}
+    estado: Dict[str, Any] = {"motor": MOTOR_RAG}
     try:
         estado["normas_iso"] = col_normas_iso.count()
         estado["politicas_negocio"] = col_politicas_negocio.count()

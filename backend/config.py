@@ -112,8 +112,19 @@ if G1_TRAINING_SOURCE not in ("local", "demo"):
 if G1_TRAINING_SOURCE == "demo" and DB_ENGINE != "postgres":
     raise RuntimeError("G1_TRAINING_SOURCE=demo requiere DB_ENGINE=postgres")
 
+# Motor vectorial del RAG:
+#   postgres -> tabla rag_fragmentos en la misma base PostgreSQL del agente (sql/rag_postgres.sql); sin archivos.
+#   chroma   -> ChromaDB en CHROMA_PATH (con el emulador SQLite si ChromaDB no se puede instalar).
+# Por defecto sigue al motor de base de datos: postgres con DB_ENGINE=postgres, chroma con SQLite.
+G1_RAG_ENGINE = (os.getenv("G1_RAG_ENGINE") or ("postgres" if DB_ENGINE == "postgres" else "chroma")).strip().lower()
+if G1_RAG_ENGINE not in ("postgres", "chroma"):
+    raise RuntimeError(f"G1_RAG_ENGINE inválido: {G1_RAG_ENGINE!r} (use 'postgres' o 'chroma')")
+if G1_RAG_ENGINE == "postgres" and DB_ENGINE != "postgres":
+    raise RuntimeError("G1_RAG_ENGINE=postgres requiere DB_ENGINE=postgres")
+
 # Asegurar directorios esenciales
 EVIDENCIAS_PATH.mkdir(parents=True, exist_ok=True)
-CHROMA_PATH.mkdir(parents=True, exist_ok=True)
+if G1_RAG_ENGINE == "chroma":
+    CHROMA_PATH.mkdir(parents=True, exist_ok=True)
 (KNOWLEDGE_BASE_PATH / "normativas").mkdir(parents=True, exist_ok=True)
 (KNOWLEDGE_BASE_PATH / "politicas").mkdir(parents=True, exist_ok=True)
